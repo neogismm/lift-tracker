@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo } from 'react'
 import { Link, useParams } from 'react-router'
-import { EmptyState, Page, PageHeader, Spinner } from '../components/ui'
+import { EmptyState, Page, PageHeader, Skeleton } from '../components/ui'
 import { useData, useExercise, useSettings, useWorkouts } from '../data/hooks'
 import { exerciseRecords, exerciseTrend } from '../domain/analytics'
 import type { Exercise } from '../domain/types'
@@ -50,7 +50,7 @@ function ExerciseDetailView({ exercise }: { exercise: Exercise }) {
       <Page className="space-y-5">
         <ExerciseInfo exercise={exercise} />
         {exercise.kind === 'weight_reps' && <GoalCard exercise={exercise} workouts={workouts} unit={unit} goal={goal} />}
-        <Suspense fallback={<Spinner />}>
+        <Suspense fallback={<Skeleton className="h-80 w-full" rounded="xl" />}>
           <ExerciseCharts exercise={exercise} unit={unit} points={trend} goal={goal} />
         </Suspense>
         <RecordsCard records={records} workouts={workouts} unit={unit} kind={exercise.kind} />

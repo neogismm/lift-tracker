@@ -10,6 +10,8 @@ import {
   diffRoutineDay,
   doneWorkingSetCount,
   findSyncTarget,
+  isShrinkChange,
+  offeredChanges,
   routineFromWorkout,
 } from './sync'
 
@@ -21,11 +23,12 @@ export function RoutineSyncCard({ workout }: { workout: Workout }) {
   const routines = useRoutines()
   const settings = useSettings()
   const { byId } = useExercises()
-  const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set())
   const [saved, setSaved] = useState<{ routineId: string; message: string } | null>(null)
 
   const target = useMemo(() => findSyncTarget(workout, routines), [workout, routines])
-  const changes = useMemo(() => (target ? diffRoutineDay(workout, target.day) : []), [workout, target])
+  const changes = useMemo(() => (target ? offeredChanges(diffRoutineDay(workout, target.day)) : []), [workout, target])
+  // Dropping exercises or sets starts unticked: one tap must not strip a routine after a short session.
+  const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set(changes.filter(isShrinkChange).map((c) => c.id)))
   const nameOf = (exerciseId: string) => byId.get(exerciseId)?.name ?? 'Unknown exercise'
   const selected = new Set(changes.filter((c) => !deselected.has(c.id)).map((c) => c.id))
 

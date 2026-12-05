@@ -12,7 +12,7 @@ import { Segmented } from './Segmented'
 // Mirrors the tokens in src/index.css (SVG attributes can't use Tailwind classes).
 const ACCENT = '#a3e635'
 const MUTED = '#a1a1aa'
-const GRID = '#3f3f46'
+const GRID = '#3d3d45'
 
 const DAY = 86_400_000
 const RANGES = [

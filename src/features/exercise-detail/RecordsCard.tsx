@@ -38,8 +38,9 @@ export function RecordsCard({
         <p className="text-sm text-muted">Records appear after your first finished session.</p>
       ) : (
         <ul className="grid grid-cols-2 gap-2">
-          {records.map((r) => (
-            <li key={r.kind}>
+          {records.map((r, i) => (
+            // An odd last record spans both columns instead of leaving an empty cell.
+            <li key={r.kind} className={i === records.length - 1 && records.length % 2 === 1 ? 'col-span-2' : ''}>
               <Link
                 to={paths.workout(r.workoutId)}
                 className="flex h-full min-h-16 flex-col justify-center rounded-lg bg-surface-2/60 px-3 py-2 active:bg-surface-2"

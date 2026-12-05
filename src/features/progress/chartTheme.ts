@@ -1,7 +1,7 @@
 // Mirrors the tokens in src/index.css (SVG attributes can't use Tailwind classes).
 export const ACCENT = '#a3e635'
 export const MUTED = '#a1a1aa'
-export const GRID = '#3f3f46'
+export const GRID = '#3d3d45'
 export const WARNING = '#fbbf24'
 
 export const axisProps = {

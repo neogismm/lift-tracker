@@ -121,6 +121,19 @@ export function diffRoutineDay(workout: Workout, day: RoutineDay): SyncChange[] 
   return changes
 }
 
+/**
+ * Changes that only shrink the routine (drop an exercise, fewer sets). A workout cut short looks exactly
+ * like this, so these start unticked and never make the card appear on their own.
+ */
+export function isShrinkChange(change: SyncChange): boolean {
+  return change.kind === 'remove' || (change.kind === 'sets' && change.sets < change.previousSets)
+}
+
+/** The changes worth offering: none when the workout only did less than the routine. */
+export function offeredChanges(changes: SyncChange[]): SyncChange[] {
+  return changes.some((c) => !isShrinkChange(c)) ? changes : []
+}
+
 /** Human-readable label for the checkbox list. */
 export function describeChange(change: SyncChange, nameOf: (exerciseId: string) => string): string {
   switch (change.kind) {

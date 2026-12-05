@@ -75,14 +75,14 @@ export function FilterBar({
 
       {expanded && (
         <div className={`flex flex-col gap-2 ${userToggled ? 'animate-fade-in' : ''}`}>
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]" role="group" aria-label="Muscles">
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:[mask-image:none]" role="group" aria-label="Muscles">
             {MUSCLES.map((m: Muscle) => (
               <Chip key={m} selected={value.muscles.includes(m)} onClick={() => onChange({ ...value, muscles: toggle(value.muscles, m) })}>
                 {muscleLabel(m)}
               </Chip>
             ))}
           </div>
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]" role="group" aria-label="Equipment">
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:[mask-image:none]" role="group" aria-label="Equipment">
             <Chip selected={value.customOnly} onClick={() => onChange({ ...value, customOnly: !value.customOnly })}>
               Custom
             </Chip>

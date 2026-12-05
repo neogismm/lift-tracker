@@ -263,7 +263,8 @@ export function WorkoutScreen({ id }: { id: string }) {
               <path d="M15 18l-6-6 6-6" />
             </svg>
           </button>
-          <div className="min-w-0 flex-1">
+          {/* A label, so the whole two-line block (≥ 40 px) is the tap target for renaming. */}
+          <label className="block min-w-0 flex-1 cursor-text">
             <input
               aria-label="Workout name"
               className="h-7 w-full truncate rounded-md border border-transparent bg-transparent px-1 font-semibold text-text focus:border-border focus:bg-surface-2 focus:outline-none"
@@ -287,7 +288,7 @@ export function WorkoutScreen({ id }: { id: string }) {
                 </>
               )}
             </div>
-          </div>
+          </label>
           <Button variant="primary" size="md" className="shrink-0" onClick={finish}>
             {live ? 'Finish' : 'Save'}
           </Button>

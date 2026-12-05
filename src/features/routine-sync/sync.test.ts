@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { defaultSettings } from '../../domain/defaults'
 import type { Routine, RoutineDay, RoutineExercise, SetType, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
 import {
+  isShrinkChange,
+  offeredChanges,
   applyRoutineChanges,
   describeChange,
   diffRoutineDay,
@@ -290,5 +292,28 @@ describe('describeChange', () => {
   ]
   it.each(cases)('labels %#', (change, label) => {
     expect(describeChange(change, name)).toBe(label)
+  })
+})
+
+describe('shrink-only changes', () => {
+  const remove = { id: 'r', kind: 'remove', routineExerciseId: 'rx', exerciseId: 'e', reason: 'skipped' } as const
+  const fewer = { id: 's1', kind: 'sets', routineExerciseId: 'rx', entryId: 'en', exerciseId: 'e', sets: 2, previousSets: 3 } as const
+  const more = { id: 's2', kind: 'sets', routineExerciseId: 'rx', entryId: 'en', exerciseId: 'e', sets: 4, previousSets: 3 } as const
+  const add = { id: 'a', kind: 'add', entryId: 'en2', exerciseId: 'e2' } as const
+
+  it('treats removals and fewer sets as shrinking, more sets and additions as not', () => {
+    expect(isShrinkChange(remove)).toBe(true)
+    expect(isShrinkChange(fewer)).toBe(true)
+    expect(isShrinkChange(more)).toBe(false)
+    expect(isShrinkChange(add)).toBe(false)
+  })
+
+  it('offers nothing for a workout that was only cut short', () => {
+    expect(offeredChanges([remove, fewer])).toEqual([])
+  })
+
+  it('offers everything once there is a real change', () => {
+    expect(offeredChanges([remove, fewer, add])).toEqual([remove, fewer, add])
+    expect(offeredChanges([more])).toEqual([more])
   })
 })
