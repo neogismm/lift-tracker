@@ -1,9 +1,13 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Button } from '../../components/ui'
-import { store, useSettings } from '../../data/hooks'
+import { store, useBodyweight, useSettings } from '../../data/hooks'
+import { bodyweightIdFor } from '../../data/store'
 import { DEFAULT_STEPS } from '../../domain/defaults'
 import { EQUIPMENT, type Equipment, type Unit } from '../../domain/types'
-import { displayWeight, distanceUnit, unitToKg } from '../../domain/units'
+import { displayWeight, distanceUnit, formatWeight, unitToKg } from '../../domain/units'
+import { paths } from '../../paths'
+import { localDateKey } from '../bodyweight/bodyweight'
 import { ConfirmSheet } from './ConfirmSheet'
 import { DecimalField, Row, Section, Segmented } from './fields'
 
@@ -126,18 +130,38 @@ export function StepsSection() {
 }
 
 export function BodyweightSection() {
-  const { unit, bodyweightKg } = useSettings()
+  const { unit } = useSettings()
+  const entries = useBodyweight()
+  const today = localDateKey()
+  const todayEntry = entries.find((e) => e.date === today)
+  const latest = entries[0]
+
   return (
-    <Section title="Body" footer="Optional.">
-      <Row label="Bodyweight">
+    <Section
+      title="Bodyweight"
+      footer={
+        <>
+          One entry per day.{' '}
+          <Link to={paths.progress()} className="text-accent underline-offset-2 active:underline">
+            History and trend on Progress
+          </Link>
+          .
+        </>
+      }
+    >
+      <Row label="Today" hint={latest ? `Latest ${formatWeight(latest.weightKg, unit)}` : 'No entries yet'}>
         <DecimalField
-          aria-label={`Bodyweight in ${unit}`}
-          allowEmpty
+          aria-label={`Bodyweight today in ${unit}`}
           min={0}
           max={unit === 'kg' ? 500 : 1100}
           placeholder="—"
-          value={bodyweightKg === undefined ? undefined : displayWeight(bodyweightKg, unit)}
-          onCommit={(v) => store.updateSettings({ bodyweightKg: v === undefined ? undefined : unitToKg(v, unit) })}
+          value={todayEntry === undefined ? undefined : displayWeight(todayEntry.weightKg, unit)}
+          onCommit={(v) => {
+            if (v === undefined || v <= 0) return
+            const weightKg = unitToKg(v, unit)
+            if (todayEntry && Math.abs(todayEntry.weightKg - weightKg) < 1e-9) return
+            store.saveBodyweight({ id: bodyweightIdFor(today), date: today, weightKg, updatedAt: Date.now() })
+          }}
         />
         <span className="w-5 text-sm text-muted">{unit}</span>
       </Row>

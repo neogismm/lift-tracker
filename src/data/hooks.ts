@@ -14,6 +14,8 @@ export function useData(): DataSnapshot {
 export const useSettings = () => useData().settings
 export const useRoutines = () => useData().routines
 export const useWorkouts = () => useData().workouts
+/** Bodyweight log, newest first. Empty until the first entry (or for old stores). */
+export const useBodyweight = () => useData().bodyweight ?? []
 
 export function useActiveWorkout() {
   const workouts = useWorkouts()

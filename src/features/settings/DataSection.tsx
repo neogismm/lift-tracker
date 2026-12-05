@@ -8,7 +8,7 @@ import { downloadText } from './download'
 import { Section } from './fields'
 
 const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const plural = (n: number, word: string, pluralWord = `${word}s`) => `${n} ${n === 1 ? word : pluralWord}`
 
 type Status = { kind: 'ok' | 'error'; text: string } | null
 
@@ -114,6 +114,7 @@ export function DataSection() {
               </li>
               <li>{plural(summary.routines, 'routine')}</li>
               <li>{plural(summary.customExercises, 'custom exercise')}</li>
+              <li>{plural(summary.bodyweight ?? 0, 'bodyweight entry', 'bodyweight entries')}</li>
               <li>{plural(summary.exerciseMeta, 'exercise')} with notes or custom steps</li>
               <li>
                 Settings: {pending.data.settings.unit}, {pending.data.settings.defaultSets} ×{' '}

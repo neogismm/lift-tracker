@@ -43,8 +43,25 @@ describe('export → wipe → import round trip', () => {
         updatedAt: 6,
       },
     ]
-    seed.exerciseMeta = [{ exerciseId: 'lib:Barbell_Squat', step: { kg: 5 }, notes: 'Belt on, top sets', updatedAt: 7 }]
-    seed.settings = { ...seed.settings, unit: 'lb', bodyweightKg: 82.5 }
+    seed.exerciseMeta = [
+      {
+        exerciseId: 'lib:Barbell_Squat',
+        step: { kg: 5 },
+        notes: 'Belt on, top sets',
+        goal: { weightKg: 140, reps: 5, createdAt: 8 },
+        updatedAt: 7,
+      },
+    ]
+    seed.settings = {
+      ...seed.settings,
+      unit: 'lb',
+      bodyweightKg: 82.5,
+      weeklyTarget: 4,
+      plateConfig: {
+        bar: { kg: 20, lb: 45 },
+        plates: { kg: [25, 20, 15, 10, 5, 2.5, 1.25], lb: [45, 35, 25, 10, 5, 2.5] },
+      },
+    }
     await store.replaceAll(seed)
     store.saveExerciseMeta({ exerciseId: 'lib:Bench_Press', notes: 'Pause first rep', updatedAt: 0 })
 
@@ -60,6 +77,14 @@ describe('export → wipe → import round trip', () => {
     const after = buildExport(store.getSnapshot(), 123)
     expect(after).toEqual(before)
     expect(after.workouts.length).toBeGreaterThan(10)
+    expect(after.bodyweight?.length).toBeGreaterThan(10)
+    expect(after.settings.weeklyTarget).toBe(4)
+    expect(after.settings.plateConfig).toEqual(seed.settings.plateConfig)
+    expect(after.exerciseMeta.find((m) => m.exerciseId === 'lib:Barbell_Squat')?.goal).toEqual({
+      weightKg: 140,
+      reps: 5,
+      createdAt: 8,
+    })
   })
 
   it('summarizes counts', () => {
@@ -67,6 +92,8 @@ describe('export → wipe → import round trip', () => {
     const s = summarizeExport(d)
     expect(s.workouts).toBe(d.workouts.length)
     expect(s.routines).toBe(1)
+    expect(s.bodyweight).toBe(d.bodyweight?.length)
+    expect(s.bodyweight).toBeGreaterThan(10)
     expect(s.sets).toBeGreaterThan(s.workouts)
     expect(s.firstWorkoutAt).toBeLessThan(s.lastWorkoutAt!)
     expect(summarizeExport(emptyExport()).firstWorkoutAt).toBeUndefined()
@@ -99,6 +126,17 @@ describe('parseImport', () => {
     )
     expect(err('{"workouts":[{"id":"w","startedAt":1},{"id":"w","startedAt":2}]}')).toBe('Duplicate workout id "w"')
     expect(err('{"settings":{"unit":"stone"}}')).toBe('settings: "unit" must be one of kg, lb')
+    expect(err('{"settings":{"weeklyTarget":"four"}}')).toBe('settings: "weeklyTarget" must be a number')
+    expect(err('{"settings":{"plateConfig":{"bar":{"kg":"heavy"}}}}')).toBe(
+      'settings.plateConfig.bar: "kg" must be a number ≥ 0',
+    )
+    expect(err('{"exerciseMeta":[{"exerciseId":"lib:X","goal":{"weightKg":100,"reps":5}}]}')).toBe(
+      'exerciseMeta[0].goal: "createdAt" must be a number',
+    )
+    expect(err('{"bodyweight":[{"date":"2026-13-01","weightKg":80}]}')).toBe(
+      'bodyweight[0]: "date" is not a real calendar day: 2026-13-01',
+    )
+    expect(err('{"bodyweight":[{"date":"2026-01-01"}]}')).toBe('bodyweight[0]: missing "weightKg"')
   })
 
   it('tolerates missing optional fields and collections', () => {
@@ -126,6 +164,42 @@ describe('parseImport', () => {
     expect(d.routines[0]).toMatchObject({ id: 'r', name: '', createdAt: 0, days: [{ id: 'd', name: '', exercises: [{ sets: 3, repMin: 5, repMax: 10 }] }] })
     expect(d.customExercises).toEqual([])
     expect(d.exerciseMeta).toEqual([{ exerciseId: 'lib:X', notes: 'n', updatedAt: 0 }])
+    expect(d.bodyweight).toEqual([])
+  })
+
+  it('imports bodyweight with one entry per date and deterministic ids', () => {
+    const d = parseImport(
+      JSON.stringify({
+        version: 1,
+        bodyweight: [
+          { id: 'old', date: '2026-01-02', weightKg: 80, updatedAt: 1 },
+          { id: 'older-same-day', date: '2026-01-02', weightKg: 80.4, updatedAt: 2 },
+          { date: '2026-01-01', weightKg: 81 },
+        ],
+      }),
+    )
+    expect(d.bodyweight).toEqual([
+      { id: 'bw-2026-01-02', date: '2026-01-02', weightKg: 80.4, updatedAt: 2 },
+      { id: 'bw-2026-01-01', date: '2026-01-01', weightKg: 81, updatedAt: 0 },
+    ])
+  })
+
+  it('keeps the newer optional settings and exercise goals', () => {
+    const plateConfig = {
+      bar: { kg: 20, lb: 45 },
+      plates: { kg: [25, 20, 15, 10, 5, 2.5, 1.25], lb: [45, 35, 25, 10, 5, 2.5] },
+    }
+    const goal = { weightKg: 140, reps: 5, createdAt: 9 }
+    const d = parseImport(
+      JSON.stringify({
+        version: 1,
+        settings: { weeklyTarget: 5, plateConfig },
+        exerciseMeta: { 'lib:Squat': { exerciseId: 'lib:Squat', goal } },
+      }),
+    )
+    expect(d.settings.weeklyTarget).toBe(5)
+    expect(d.settings.plateConfig).toEqual(plateConfig)
+    expect(d.exerciseMeta[0].goal).toEqual(goal)
   })
 
   it('keeps unknown fields from newer versions', () => {

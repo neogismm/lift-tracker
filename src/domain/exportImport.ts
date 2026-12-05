@@ -4,11 +4,14 @@
 //   toCsv(workouts, …)     → one row per done set, RFC 4180 quoting
 import { defaultSettings } from './defaults'
 import type {
+  BodyweightEntry,
   Equipment,
   Exercise,
+  ExerciseGoal,
   ExerciseKind,
   ExerciseMeta,
   ExportData,
+  PlateConfig,
   Routine,
   RoutineDay,
   RoutineExercise,
@@ -31,6 +34,8 @@ export interface ExportSource {
   workouts: Workout[]
   customExercises: Exercise[]
   exerciseMeta: Record<string, ExerciseMeta>
+  /** Optional: snapshots from before the bodyweight log simply omit it. */
+  bodyweight?: BodyweightEntry[]
 }
 
 export function buildExport(snapshot: ExportSource, now: number = Date.now()): ExportData {
@@ -42,6 +47,7 @@ export function buildExport(snapshot: ExportSource, now: number = Date.now()): E
     workouts: snapshot.workouts,
     customExercises: snapshot.customExercises,
     exerciseMeta: Object.values(snapshot.exerciseMeta).sort((a, b) => a.exerciseId.localeCompare(b.exerciseId)),
+    bodyweight: [...(snapshot.bodyweight ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
   }
 }
 
@@ -52,6 +58,7 @@ export interface ExportSummary {
   routines: number
   customExercises: number
   exerciseMeta: number
+  bodyweight?: number
   /** startedAt of the oldest / newest workout. */
   firstWorkoutAt?: number
   lastWorkoutAt?: number
@@ -67,6 +74,7 @@ export function summarizeExport(data: ExportData): ExportSummary {
     routines: data.routines.length,
     customExercises: data.customExercises.length,
     exerciseMeta: data.exerciseMeta.length,
+    bodyweight: data.bodyweight?.length ?? 0,
     firstWorkoutAt: starts.length ? Math.min(...starts) : undefined,
     lastWorkoutAt: starts.length ? Math.max(...starts) : undefined,
   }
@@ -124,6 +132,12 @@ function num(o: Obj, key: string, fallback: number, path: string): number {
   return v
 }
 
+function reqNum(o: Obj, key: string, path: string): number {
+  const v = o[key]
+  if (!isNum(v)) fail(path, `missing "${key}"`)
+  return v
+}
+
 function oneOf<T extends string>(o: Obj, key: string, allowed: readonly T[], fallback: T, path: string): T {
   const v = o[key]
   if (v === undefined || v === null) return fallback
@@ -154,11 +168,35 @@ function uniqueIds<T>(items: T[], idOf: (t: T) => string, what: string): T[] {
   return items
 }
 
+function parsePlateConfig(v: unknown, path: string): PlateConfig {
+  const o = clean(obj(v, path), path, {})
+  for (const part of ['bar', 'plates'] as const) {
+    const raw = o[part]
+    if (raw === undefined) continue
+    const groups = obj(raw, `${path}.${part}`)
+    for (const unit of ['kg', 'lb'] as Unit[]) {
+      const value = groups[unit]
+      if (value === undefined) continue
+      if (part === 'bar') {
+        if (!isNum(value) || value < 0) fail(`${path}.bar`, `"${unit}" must be a number ≥ 0`)
+      } else {
+        if (!Array.isArray(value)) fail(`${path}.plates`, `"${unit}" must be a list`)
+        value.forEach((plate, i) => {
+          if (!isNum(plate) || plate < 0) fail(`${path}.plates.${unit}[${i}]`, 'must be a number ≥ 0')
+        })
+      }
+    }
+  }
+  // Keep the object (including fields added by newer versions) once its known values check out.
+  return o as unknown as PlateConfig
+}
+
 function parseSettings(v: unknown): Settings {
   const d = defaultSettings()
   if (v === undefined || v === null) return d
   const path = 'settings'
-  const o = clean(obj(v, path), path, { strings: ['activeRoutineId'], numbers: ['bodyweightKg'] })
+  const o = clean(obj(v, path), path, { strings: ['activeRoutineId'], numbers: ['bodyweightKg', 'weeklyTarget'] })
+  if ('plateConfig' in o) o.plateConfig = parsePlateConfig(o.plateConfig, `${path}.plateConfig`)
   const stepsIn = o.steps === undefined ? {} : obj(o.steps, `${path}.steps`)
   const steps = structuredClone(d.steps)
   for (const unit of ['kg', 'lb'] as Unit[]) {
@@ -281,7 +319,42 @@ function parseMeta(v: unknown, path: string): ExerciseMeta {
     const step = clean(obj(o.step, sp), sp, { numbers: ['kg', 'lb'] })
     o.step = step
   }
+  if ('goal' in o) {
+    const gp = `${path}.goal`
+    const goal = clean(obj(o.goal, gp), gp, {})
+    for (const key of ['weightKg', 'reps', 'createdAt']) {
+      if (!isNum(goal[key])) fail(gp, `"${key}" must be a number`)
+    }
+    o.goal = goal as unknown as ExerciseGoal
+  }
   return { ...o, exerciseId: reqString(o, 'exerciseId', path), updatedAt: num(o, 'updatedAt', 0, path) } as ExerciseMeta
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/
+
+function parseBodyweight(v: unknown, path: string): BodyweightEntry {
+  const o = clean(obj(v, path), path, { numbers: ['weightKg', 'updatedAt'] })
+  const date = reqString(o, 'date', path)
+  if (!DATE_KEY.test(date)) fail(path, '"date" must be YYYY-MM-DD')
+  const [y, m, day] = date.split('-').map(Number)
+  const parsed = new Date(y, m - 1, day)
+  if (parsed.getFullYear() !== y || parsed.getMonth() !== m - 1 || parsed.getDate() !== day) {
+    fail(path, `"date" is not a real calendar day: ${date}`)
+  }
+  const weightKg = reqNum(o, 'weightKg', path)
+  if (weightKg <= 0) fail(path, '"weightKg" must be greater than 0')
+  // One entry per day: the id is derived from the date (see data/store.ts bodyweightIdFor).
+  return { ...o, id: `bw-${date}`, date, weightKg, updatedAt: num(o, 'updatedAt', 0, path) } as BodyweightEntry
+}
+
+/** One entry per date (the newest updatedAt wins), newest first. */
+function mergeBodyweight(entries: BodyweightEntry[]): BodyweightEntry[] {
+  const byDate = new Map<string, BodyweightEntry>()
+  for (const entry of entries) {
+    const current = byDate.get(entry.date)
+    if (!current || entry.updatedAt >= current.updatedAt) byDate.set(entry.date, entry)
+  }
+  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date))
 }
 
 /**
@@ -297,7 +370,7 @@ export function parseImport(text: string): ExportData {
     throw new ImportError('This file is not valid JSON.')
   }
   if (!isObj(raw)) throw new ImportError('This file is not a Lift Tracker export.')
-  const known = ['settings', 'routines', 'workouts', 'customExercises', 'exerciseMeta']
+  const known = ['settings', 'routines', 'workouts', 'customExercises', 'exerciseMeta', 'bodyweight']
   if (raw.version === undefined && !known.some((k) => k in raw)) {
     throw new ImportError('This file is not a Lift Tracker export.')
   }
@@ -314,6 +387,7 @@ export function parseImport(text: string): ExportData {
   // Also accept the in-memory Record form ({ [exerciseId]: meta }).
   const metaIn = isObj(raw.exerciseMeta) ? Object.values(raw.exerciseMeta) : list(raw.exerciseMeta, 'exerciseMeta')
   const exerciseMeta = metaIn.map((v, i) => parseMeta(v, `exerciseMeta[${i}]`))
+  const bodyweight = mergeBodyweight(list(raw.bodyweight, 'bodyweight').map((v, i) => parseBodyweight(v, `bodyweight[${i}]`)))
 
   return {
     version: EXPORT_VERSION,
@@ -323,6 +397,7 @@ export function parseImport(text: string): ExportData {
     workouts: uniqueIds(workouts, (w) => w.id, 'workout'),
     customExercises: uniqueIds(customExercises, (e) => e.id, 'custom exercise'),
     exerciseMeta: uniqueIds(exerciseMeta, (m) => m.exerciseId, 'exercise note'),
+    bodyweight,
   }
 }
 

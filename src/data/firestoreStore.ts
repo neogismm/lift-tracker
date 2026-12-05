@@ -1,10 +1,10 @@
 // Implements Store on Firestore with offline persistence.
 //
-// Layout: users/{uid}/meta/settings, users/{uid}/{routines|workouts|exercises|exerciseMeta}/{id}.
+// Layout: users/{uid}/meta/settings, users/{uid}/{routines|workouts|exercises|exerciseMeta|bodyweight}/{id}.
 //
 // How it works
 // - One onSnapshot listener per collection (+ the settings doc), attached when a user signs in and
-//   detached on sign-out. `ready` turns true once all five delivered a first snapshot (cache counts).
+//   detached on sign-out. `ready` turns true once all six delivered a first snapshot (cache counts).
 // - Writes are optimistic and synchronous from the UI's point of view: they go into a `pending`
 //   overlay immediately (so `save(); navigate()` finds the item) and are sent to Firestore without
 //   awaiting. The overlay entry is dropped once Firestore's own (latency-compensated) view shows the
@@ -17,13 +17,21 @@ import { onAuthStateChanged } from 'firebase/auth'
 import { collection, deleteDoc, deleteField, doc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore'
 import { reportAccessDenied } from '../auth/session'
 import { defaultSettings } from '../domain/defaults'
-import type { Exercise, ExerciseMeta, Routine, Settings, Workout } from '../domain/types'
+import type { BodyweightEntry, Exercise, ExerciseMeta, Routine, Settings, Workout } from '../domain/types'
 import { getFirebase } from '../firebase'
-import type { DataSnapshot, Store } from './store'
+import {
+  bodyweightIdFor,
+  bodyweightSettingsPatch,
+  compareBodyweight,
+  normalizeBodyweight,
+  withBodyweightSettings,
+  type DataSnapshot,
+  type Store,
+} from './store'
 
 // ---------- Backend seam ----------
 
-export type CollectionName = 'routines' | 'workouts' | 'exercises' | 'exerciseMeta'
+export type CollectionName = 'routines' | 'workouts' | 'exercises' | 'exerciseMeta' | 'bodyweight'
 /** 'meta' holds the single `settings` document. */
 export type DocCollection = CollectionName | 'meta'
 type Data = Record<string, unknown>
@@ -54,12 +62,13 @@ export interface SyncBackend {
 
 export const MAX_BATCH_OPS = 500
 const SETTINGS_KEY = 'settings'
-const COLLECTIONS: DocCollection[] = ['meta', 'routines', 'workouts', 'exercises', 'exerciseMeta']
+const COLLECTIONS: DocCollection[] = ['meta', 'routines', 'workouts', 'exercises', 'exerciseMeta', 'bodyweight']
 const KEY_FIELD: Record<CollectionName, 'id' | 'exerciseId'> = {
   routines: 'id',
   workouts: 'id',
   exercises: 'id',
   exerciseMeta: 'exerciseId',
+  bodyweight: 'id',
 }
 
 // ---------- Helpers ----------
@@ -154,6 +163,7 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
     workouts: [],
     customExercises: [],
     exerciseMeta: {},
+    bodyweight: [],
   })
   let snapshot = emptySnapshot()
 
@@ -196,6 +206,7 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
     if (colls.exerciseMeta.dirty) {
       next.exerciseMeta = Object.fromEntries(colls.exerciseMeta.items) as unknown as Record<string, ExerciseMeta>
     }
+    if (colls.bodyweight.dirty) next.bodyweight = values<BodyweightEntry>('bodyweight').sort(compareBodyweight)
     COLLECTIONS.forEach((c) => (colls[c].dirty = false))
     snapshot = next
     notify()
@@ -313,6 +324,23 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
     })
   }
 
+  /** Field-level settings merge (undefined deletes a field). Also used to keep bodyweightKg in sync. */
+  function writeSettings(patch: Partial<Omit<Settings, 'updatedAt'>>) {
+    const forUid = signedIn('updateSettings')
+    if (!forUid) return
+    const fields = { ...patch, updatedAt: stamp() } as Data
+    const next = withoutUndefined({ ...snapshot.settings, ...fields } as Data)
+    const s = overlay('meta', SETTINGS_KEY, next)
+    publish()
+    settle(forUid, 'meta', SETTINGS_KEY, s, backend.mergeSettings(forUid, fields), 'saving settings')
+  }
+
+  /** Older screens read Settings.bodyweightKg: keep it pointing at the newest logged entry. */
+  function syncBodyweightSetting() {
+    const patch = bodyweightSettingsPatch(snapshot.settings, snapshot.bodyweight ?? [])
+    if (patch) writeSettings(patch)
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -320,15 +348,7 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
       return () => listeners.delete(listener)
     },
 
-    updateSettings(patch) {
-      const forUid = signedIn('updateSettings')
-      if (!forUid) return
-      const fields = { ...patch, updatedAt: stamp() } as Data
-      const next = withoutUndefined({ ...snapshot.settings, ...fields } as Data)
-      const s = overlay('meta', SETTINGS_KEY, next)
-      publish()
-      settle(forUid, 'meta', SETTINGS_KEY, s, backend.mergeSettings(forUid, fields), 'saving settings')
-    },
+    updateSettings: writeSettings,
     saveRoutine: (routine) => save('routines', routine.id, routine as unknown as Data),
     deleteRoutine: (id) => remove('routines', id),
     saveWorkout: (workout) => save('workouts', workout.id, workout as unknown as Data),
@@ -336,6 +356,15 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
     saveCustomExercise: (exercise) => save('exercises', exercise.id, exercise as unknown as Data),
     deleteCustomExercise: (id) => remove('exercises', id),
     saveExerciseMeta: (meta) => save('exerciseMeta', meta.exerciseId, meta as unknown as Data),
+    saveBodyweight(entry) {
+      const id = bodyweightIdFor(entry.date)
+      save('bodyweight', id, { ...entry, id } as unknown as Data)
+      syncBodyweightSetting()
+    },
+    deleteBodyweight(id) {
+      remove('bodyweight', id)
+      syncBodyweightSetting()
+    },
 
     /**
      * Deletes every document not in `data` and writes everything in `data`, in batches of ≤ 500.
@@ -347,14 +376,17 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
       if (!forUid) throw new Error('Not signed in')
       await whenReady(forUid)
 
+      const bodyweight = normalizeBodyweight(data.bodyweight ?? [])
+      const settings = withBodyweightSettings(settingsWithDefaults(data.settings as unknown as Data), bodyweight, Date.now())
       const ops: BatchOp[] = [
-        { type: 'set', collection: 'meta', key: SETTINGS_KEY, data: settingsWithDefaults(data.settings as unknown as Data) as unknown as Data },
+        { type: 'set', collection: 'meta', key: SETTINGS_KEY, data: withoutUndefined(settings as unknown as Data) },
       ]
       const incoming: Record<CollectionName, Data[]> = {
         routines: data.routines as unknown as Data[],
         workouts: data.workouts as unknown as Data[],
         exercises: data.customExercises as unknown as Data[],
         exerciseMeta: data.exerciseMeta as unknown as Data[],
+        bodyweight: bodyweight as unknown as Data[],
       }
       for (const name of Object.keys(incoming) as CollectionName[]) {
         const next = new Map(incoming[name].map((item) => [String(item[KEY_FIELD[name]]), item]))
