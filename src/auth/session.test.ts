@@ -12,10 +12,12 @@ const h = vi.hoisted(() => {
     state.callback = callback
     return { data: { subscription: { unsubscribe: vi.fn() } } }
   })
-  return { state, signInWithOAuth, signOut, clearSyncCache, onAuthStateChange }
+  const storedUser = vi.fn((): unknown => null)
+  return { state, signInWithOAuth, signOut, clearSyncCache, onAuthStateChange, storedUser }
 })
 
 vi.mock('../supabase', () => ({
+  getStoredUser: () => h.storedUser(),
   getSupabase: () => ({
     auth: {
       onAuthStateChange: h.onAuthStateChange,
@@ -44,10 +46,29 @@ beforeEach(() => {
   vi.resetModules()
   vi.clearAllMocks()
   h.state.callback = null
+  h.storedUser.mockReturnValue(null)
   history.replaceState(null, '', '/')
 })
 
 describe('session', () => {
+  it('stays signed in offline when the token expired but a session is stored', async () => {
+    h.storedUser.mockReturnValue(supabaseUser())
+    const s = await loadSession()
+    s.getSession()
+    emit('INITIAL_SESSION', null)
+    expect(s.getSession()).toMatchObject({ status: 'signedIn', user: { uid: 'user-1' } })
+
+    // Back online the refresh succeeds for the same user: nothing changes.
+    const before = s.getSession()
+    emit('TOKEN_REFRESHED', authSession())
+    expect(s.getSession()).toBe(before)
+
+    // A revoked token or sign-out still signs out.
+    h.storedUser.mockReturnValue(null)
+    emit('SIGNED_OUT', null)
+    expect(s.getSession()).toMatchObject({ status: 'signedOut', user: null })
+  })
+
   it('starts loading, then becomes signed out or signed in', async () => {
     const s = await loadSession()
     expect(s.getSession().status).toBe('loading')

@@ -3,7 +3,7 @@
 import type { User } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import { clearSyncCache } from '../data/supabaseStore'
-import { getSupabase } from '../supabase'
+import { getStoredUser, getSupabase } from '../supabase'
 
 export interface SessionUser {
   uid: string
@@ -92,9 +92,13 @@ function start() {
     clearCallbackParams()
   }
 
-  supabase.auth.onAuthStateChange((_event, authSession) => {
-    if (authSession) {
-      const user = toUser(authSession.user)
+  supabase.auth.onAuthStateChange((event, authSession) => {
+    // Offline with an expired access token, the initial session comes back empty although the
+    // stored refresh token is fine: stay signed in with the stored user (sign-out or a revoked
+    // token emits SIGNED_OUT and clears storage).
+    const authUser = authSession?.user ?? (event === 'INITIAL_SESSION' ? getStoredUser() : null)
+    if (authUser) {
+      const user = toUser(authUser)
       // Token refreshes and tab refocus re-emit the same user; don't re-render the whole app for them.
       if (session.status === 'signedIn' && session.user?.uid === user.uid) {
         clearCallbackParams()
