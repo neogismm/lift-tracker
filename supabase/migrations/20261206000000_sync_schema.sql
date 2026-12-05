@@ -211,7 +211,10 @@ begin
         insert into public.settings as t (user_id, id, data, updated_at, deleted)
         values (uid, op ->> 'key', jsonb_strip_nulls(op -> 'data'), coalesce((op -> 'data' ->> 'updatedAt')::bigint, 0), false)
         on conflict (user_id, id) do update
-          set data = jsonb_strip_nulls(t.data || (op -> 'data')),
+          set data = jsonb_set(
+                jsonb_strip_nulls(t.data || (op -> 'data')),
+                '{updatedAt}',
+                to_jsonb(greatest(t.updated_at, excluded.updated_at))),
               updated_at = greatest(t.updated_at, excluded.updated_at),
               deleted = false;
       else
