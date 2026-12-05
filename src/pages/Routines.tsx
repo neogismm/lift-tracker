@@ -1,5 +1,5 @@
-import { TodoPage } from '../components/ui'
+import { RoutineList } from '../features/routines/RoutineList'
 
 export default function Routines() {
-  return <TodoPage title="Routines" ticket="T3" />
+  return <RoutineList />
 }
