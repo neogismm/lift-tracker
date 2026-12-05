@@ -34,7 +34,7 @@ export interface GroupCoverage {
   /** sets / target, capped at 1. */
   ratio: number
   status: CoverageStatus
-  /** Start time of the most recent workout (any week) that trained this group, if any. */
+  /** Start time of the most recent workout (any week) that trained this group (primary or secondary). */
   lastTrainedAt?: number
 }
 
@@ -77,7 +77,7 @@ export function weeklyCoverage(
       const n = doneWorkingSets(entry)
       if (n === 0) continue
       for (const [key, weight] of groupWeights(exercise)) {
-        if (weight === 1 && w.startedAt > (last.get(key) ?? -Infinity)) last.set(key, w.startedAt)
+        if (w.startedAt > (last.get(key) ?? -Infinity)) last.set(key, w.startedAt)
         if (w.startedAt >= weekStart && w.startedAt < weekEnd) sets.set(key, (sets.get(key) ?? 0) + n * weight)
       }
     }
