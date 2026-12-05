@@ -1,0 +1,107 @@
+import { useMemo, useState } from 'react'
+import type { Workout } from '../../domain/types'
+
+const WEEKS = 20
+
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+
+interface Cell {
+  date: Date
+  count: number
+  future: boolean
+  today: boolean
+}
+
+/** GitHub-style grid of the last 20 weeks (Mon → Sun columns). Finished workouts only. */
+export function TrainingHeatmap({ workouts, now }: { workouts: Workout[]; now?: number }) {
+  const [mountedAt] = useState(() => Date.now())
+  const { weeks, months, stats } = useMemo(() => build(workouts, now ?? mountedAt), [workouts, now, mountedAt])
+
+  return (
+    <div>
+      <div className="max-w-md">
+        <div className="mb-1 grid h-3 gap-[3px] text-[10px] leading-3 text-muted" style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))` }}>
+          {months.map((m, i) => (
+            <div key={i} className="overflow-visible whitespace-nowrap">
+              {m}
+            </div>
+          ))}
+        </div>
+        <div
+          className="grid grid-flow-col gap-[3px]"
+          style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))`, gridTemplateRows: 'repeat(7, auto)' }}
+          role="img"
+          aria-label={`${stats.inRange} workouts in the last ${WEEKS} weeks`}
+        >
+          {weeks.flat().map((c) => (
+            <div
+              key={c.date.getTime()}
+              title={c.future ? undefined : `${c.date.toLocaleDateString()}: ${c.count || 'no'} workout${c.count === 1 ? '' : 's'}`}
+              className={`aspect-square rounded-[3px] ${
+                c.future ? '' : c.count >= 2 ? 'bg-accent' : c.count === 1 ? 'bg-accent/65' : 'bg-surface-2'
+              } ${c.today ? 'ring-1 ring-text/70' : ''}`}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <Stat label="This week" value={stats.week} />
+        <Stat label="This month" value={stats.month} />
+        <Stat label="Total" value={stats.total} />
+      </div>
+    </div>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-lg bg-surface-2/60 px-2 py-1.5">
+      <div className="text-lg font-semibold tabular-nums">{value}</div>
+      <div className="text-[11px] text-muted">{label}</div>
+    </div>
+  )
+}
+
+function build(workouts: Workout[], now: number) {
+  const counts = new Map<string, number>()
+  for (const w of workouts) {
+    const k = dayKey(new Date(w.startedAt))
+    counts.set(k, (counts.get(k) ?? 0) + 1)
+  }
+
+  const t = new Date(now)
+  const today = new Date(t.getFullYear(), t.getMonth(), t.getDate())
+  const mondayOffset = (today.getDay() + 6) % 7
+  const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset)
+  const first = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() - (WEEKS - 1) * 7)
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
+
+  const weeks: Cell[][] = []
+  const months: string[] = []
+  let inRange = 0
+  for (let c = 0; c < WEEKS; c++) {
+    const col: Cell[] = []
+    // First column gets its month unless a new month starts right after (labels would overlap).
+    let label = c === 0 && first.getDate() <= 14 ? first.toLocaleDateString(undefined, { month: 'short' }) : ''
+    for (let r = 0; r < 7; r++) {
+      const date = new Date(first.getFullYear(), first.getMonth(), first.getDate() + c * 7 + r)
+      const count = counts.get(dayKey(date)) ?? 0
+      const future = date > today
+      if (!future) inRange += count
+      col.push({ date, count, future, today: date.getTime() === today.getTime() })
+      if (date.getDate() === 1) {
+        label = date.toLocaleDateString(undefined, { month: 'short' })
+      }
+    }
+    weeks.push(col)
+    months.push(label)
+  }
+
+  let week = 0
+  let month = 0
+  for (const w of workouts) {
+    if (w.startedAt >= weekStart.getTime()) week++
+    if (w.startedAt >= monthStart.getTime()) month++
+  }
+  return { weeks, months, stats: { week, month, total: workouts.length, inRange } }
+}

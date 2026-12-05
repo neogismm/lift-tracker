@@ -1,5 +1,13 @@
-// CONTRACT (owned by ticket T7 — analytics). Signatures are fixed; T7 implements.
+// CONTRACT (owned by ticket T7 — analytics). Signatures are fixed; internals live in sibling files.
+// Rules (docs/SPEC.md#prs-t7): only completed working + failure sets count; a PR must strictly beat a
+// previous value (first-ever session and ties are not PRs). Several entries of the same exercise in one
+// workout are merged (volume summed, bests maxed). Exercises missing from `exercisesById` are skipped.
 import type { Exercise, Workout } from '../types'
+import { currentRecords, detectWorkoutPRs } from './records'
+import { trendPoints } from './trend'
+
+export { detectAllPRs, PR_KIND_ORDER } from './records'
+export { workoutSummary, type WorkoutSummary } from './summary'
 
 export type PRKind =
   | 'weight' // heaviest working-set weight (weight_reps)
@@ -43,19 +51,19 @@ export interface ExerciseTrendPoint {
 
 /** PRs set in `workout`, compared against all earlier finished workouts. */
 export function detectPRs(
-  _workout: Workout,
-  _allWorkouts: Workout[],
-  _exercisesById: Map<string, Exercise>,
+  workout: Workout,
+  allWorkouts: Workout[],
+  exercisesById: Map<string, Exercise>,
 ): PersonalRecord[] {
-  return [] // TODO(T7)
+  return detectWorkoutPRs(workout, allWorkouts, exercisesById)
 }
 
 /** One point per finished session of the exercise, oldest first (for charts). */
-export function exerciseTrend(_workouts: Workout[], _exercise: Exercise): ExerciseTrendPoint[] {
-  return [] // TODO(T7)
+export function exerciseTrend(workouts: Workout[], exercise: Exercise): ExerciseTrendPoint[] {
+  return trendPoints(workouts, exercise)
 }
 
 /** Current all-time bests for the exercise. */
-export function exerciseRecords(_workouts: Workout[], _exercise: Exercise): PersonalRecord[] {
-  return [] // TODO(T7)
+export function exerciseRecords(workouts: Workout[], exercise: Exercise): PersonalRecord[] {
+  return currentRecords(workouts, exercise)
 }
