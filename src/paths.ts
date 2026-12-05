@@ -1,0 +1,11 @@
+// Route builders. Always use these — exercise ids contain ':' and must be encoded.
+export const paths = {
+  home: () => '/',
+  workout: (id: string) => `/workout/${encodeURIComponent(id)}`,
+  history: () => '/history',
+  routines: () => '/routines',
+  routine: (id: string) => `/routines/${encodeURIComponent(id)}`,
+  exercises: () => '/exercises',
+  exercise: (id: string) => `/exercises/${encodeURIComponent(id)}`,
+  settings: () => '/settings',
+}

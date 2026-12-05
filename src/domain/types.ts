@@ -1,0 +1,208 @@
+// Shared domain types. This file is a CONTRACT between tickets — see AGENTS.md
+// before changing anything here.
+
+export type Unit = 'kg' | 'lb'
+
+/** How an exercise is logged and progressed. */
+export type ExerciseKind =
+  | 'weight_reps' // bench press, curls. Logs weightKg + reps.
+  | 'bodyweight_reps' // pull-ups, dips. Logs reps + optional weightKg (+ added, − assisted).
+  | 'duration' // plank. Logs seconds + optional weightKg.
+  | 'distance' // run, row. Logs meters + seconds.
+
+export type Equipment =
+  | 'barbell'
+  | 'dumbbell'
+  | 'kettlebell'
+  | 'machine'
+  | 'cable'
+  | 'bodyweight'
+  | 'band'
+  | 'other'
+
+export const EQUIPMENT: Equipment[] = [
+  'barbell',
+  'dumbbell',
+  'kettlebell',
+  'machine',
+  'cable',
+  'bodyweight',
+  'band',
+  'other',
+]
+
+export type Muscle =
+  | 'abdominals'
+  | 'abductors'
+  | 'adductors'
+  | 'biceps'
+  | 'calves'
+  | 'chest'
+  | 'forearms'
+  | 'glutes'
+  | 'hamstrings'
+  | 'lats'
+  | 'lower back'
+  | 'middle back'
+  | 'neck'
+  | 'quadriceps'
+  | 'shoulders'
+  | 'traps'
+  | 'triceps'
+
+export const MUSCLES: Muscle[] = [
+  'abdominals',
+  'abductors',
+  'adductors',
+  'biceps',
+  'calves',
+  'chest',
+  'forearms',
+  'glutes',
+  'hamstrings',
+  'lats',
+  'lower back',
+  'middle back',
+  'neck',
+  'quadriceps',
+  'shoulders',
+  'traps',
+  'triceps',
+]
+
+export interface Exercise {
+  /** 'lib:<free-exercise-db id>' for library exercises, 'custom:<id>' for user-created. */
+  id: string
+  name: string
+  kind: ExerciseKind
+  equipment: Equipment
+  primaryMuscles: Muscle[]
+  secondaryMuscles: Muscle[]
+  /** True for dumbbells etc.: the logged weight is PER HAND. Volume counts it twice. */
+  perHand: boolean
+  isCustom: boolean
+  instructions?: string[]
+  /** Absolute image URLs. */
+  images?: string[]
+  aliases?: string[]
+  /** Custom exercises only. */
+  createdAt?: number
+  updatedAt?: number
+}
+
+/** Per-exercise user overrides (works for library and custom exercises). */
+export interface ExerciseMeta {
+  exerciseId: string
+  /** Weight step override per unit, e.g. { kg: 2, lb: 5 }. */
+  step?: Partial<Record<Unit, number>>
+  notes?: string
+  updatedAt: number
+}
+
+export interface Settings {
+  unit: Unit
+  defaultSets: number
+  defaultRepMin: number
+  defaultRepMax: number
+  /** Default weight step per equipment, per unit (values are in that unit). */
+  steps: Record<Unit, Record<Equipment, number>>
+  bodyweightKg?: number
+  /** Routine shown on the Today screen. */
+  activeRoutineId?: string
+  updatedAt: number
+}
+
+// ---------- Routines (templates) ----------
+
+export interface Routine {
+  id: string
+  name: string
+  days: RoutineDay[]
+  archived?: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface RoutineDay {
+  id: string
+  name: string // "Push", "Day A"
+  exercises: RoutineExercise[]
+}
+
+export interface RoutineExercise {
+  /** Stable id so reorders/edits don't lose identity. */
+  id: string
+  exerciseId: string
+  sets: number
+  /** weight_reps / bodyweight_reps. */
+  repMin: number
+  repMax: number
+  /** duration kind: target hold in seconds. */
+  targetSeconds?: number
+  targetRpe?: number
+  notes?: string
+}
+
+// ---------- Workouts (logged sessions) ----------
+
+export type SetType = 'warmup' | 'working' | 'drop' | 'failure'
+
+export interface WorkoutSet {
+  id: string
+  type: SetType
+  /**
+   * Stored in KG, always. Meaning depends on exercise kind:
+   * weight_reps: the load (per hand if exercise.perHand)
+   * bodyweight_reps: added weight (+) or assistance (−)
+   * duration: optional added weight
+   */
+  weightKg?: number
+  reps?: number
+  seconds?: number
+  meters?: number
+  rpe?: number
+  done: boolean
+  completedAt?: number
+}
+
+export interface WorkoutExercise {
+  id: string
+  exerciseId: string
+  /** Set when the exercise came from a routine. */
+  routineExerciseId?: string
+  /** Target snapshot at the time of the workout (routines can change later). */
+  target?: {
+    sets: number
+    repMin: number
+    repMax: number
+    targetSeconds?: number
+    targetRpe?: number
+  }
+  notes?: string
+  sets: WorkoutSet[]
+}
+
+export interface Workout {
+  id: string
+  name: string
+  routineId?: string
+  routineDayId?: string
+  startedAt: number // ms epoch
+  /** Undefined while the workout is in progress. */
+  endedAt?: number
+  notes?: string
+  exercises: WorkoutExercise[]
+  updatedAt: number
+}
+
+// ---------- Export / import ----------
+
+export interface ExportData {
+  version: 1
+  exportedAt: number
+  settings: Settings
+  routines: Routine[]
+  workouts: Workout[]
+  customExercises: Exercise[]
+  exerciseMeta: ExerciseMeta[]
+}
