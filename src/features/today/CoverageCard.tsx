@@ -105,7 +105,7 @@ export function CoverageCard() {
             </span>
             <span className="shrink-0 text-[11px]">{done.length} done</span>
             <ChevronIcon
-              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${showDone ? 'rotate-180' : ''}`}
+              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${showDone ? 'rotate-90' : ''}`}
             />
           </button>
           {showDone && (
@@ -191,11 +191,11 @@ function GroupRow({
         className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-1 text-left transition-colors active:bg-surface-2"
       >
         <span className="w-[76px] shrink-0">
-          <span className={`block truncate text-[13px] leading-tight font-medium ${untouched ? 'text-muted' : ''}`}>
+          <span className="block truncate text-[13px] leading-tight font-medium">
             {group.label}
           </span>
           {untouched && (
-            <span className="block truncate text-[10px] leading-tight text-muted/70">
+            <span className="block truncate text-[10px] leading-tight text-muted">
               {group.lastTrainedAt ? `last ${formatAgo(group.lastTrainedAt, now)}` : 'never trained'}
             </span>
           )}
@@ -210,7 +210,7 @@ function GroupRow({
         </span>
         <span className="w-[70px] shrink-0 text-right text-[11px] tabular-nums">
           {untouched ? (
-            <span className="text-muted">Not yet</span>
+            <span className="font-medium text-warning">Not yet</span>
           ) : (
             <>
               <span className={group.status === 'done' ? 'text-accent' : 'font-medium text-text'}>
@@ -221,15 +221,15 @@ function GroupRow({
           )}
         </span>
         <ChevronIcon
-          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
         />
       </button>
 
       {open && (
         <div id={panelId} className="animate-fade-in px-1 pt-0.5 pb-2 pl-2">
-          <div className="mb-1 text-[11px] text-muted">
-            {group.lastTrainedAt ? `Last trained ${formatAgo(group.lastTrainedAt, now)}` : 'Never trained'}
-          </div>
+          {!untouched && group.lastTrainedAt && (
+            <div className="mb-1 text-[11px] text-muted">Last trained {formatAgo(group.lastTrainedAt, now)}</div>
+          )}
           {usual.length > 0 ? (
             <ul className="space-y-0.5">
               {usual.map((u) => (

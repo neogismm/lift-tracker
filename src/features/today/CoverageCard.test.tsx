@@ -124,7 +124,7 @@ describe('CoverageCard', () => {
 
     fireEvent.click(quads)
     expect(quads.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByText('Last trained 8 days ago')).toBeTruthy()
+    expect(quads.textContent).toContain('last 8 days ago')
   })
 
   it('expands a group to the usual exercises that hit it', async () => {

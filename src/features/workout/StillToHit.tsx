@@ -104,12 +104,12 @@ function GroupChip({ group, onClick }: { group: GroupCoverage; onClick: () => vo
       onClick={onClick}
       className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm whitespace-nowrap transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] ${
         untouched
-          ? 'border-accent bg-accent font-semibold text-accent-ink'
+          ? 'border-warning/50 bg-warning/10 font-semibold text-warning'
           : 'border-border bg-surface-2 text-text active:bg-border'
       }`}
     >
       <span>{group.label}</span>
-      <span className={`text-xs tabular-nums ${untouched ? 'text-accent-ink/75' : 'text-muted'}`}>{setsLabel(group)}</span>
+      <span className={`text-xs tabular-nums ${untouched ? 'text-warning/75' : 'text-muted'}`}>{setsLabel(group)}</span>
     </button>
   )
 }

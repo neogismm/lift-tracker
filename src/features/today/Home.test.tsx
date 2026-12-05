@@ -147,14 +147,14 @@ describe('Today', () => {
 
     it('shows the empty state with create-routine and empty-workout actions', async () => {
       await renderAt('/')
-      expect(screen.getByText('Set up your first routine')).toBeTruthy()
+      expect(screen.getByText('Train what you need')).toBeTruthy()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create a routine' })))
       expect(pathname()).toBe('/routines/new')
     })
 
     it('starts an empty workout', async () => {
       await renderAt('/')
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start empty workout' })))
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start workout' })))
       const w = activeWorkout()!
       expect(w.exercises).toEqual([])
       expect(w.routineId).toBeUndefined()
