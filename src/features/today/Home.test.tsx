@@ -38,7 +38,7 @@ describe('Today', () => {
     it('shows Push as the next day and starts it with routine targets', async () => {
       await renderAt('/')
       const start = screen.getByRole('button', { name: 'Start Push' })
-      expect(screen.getByText('This week')).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
       expect(screen.getByText('Recent')).toBeTruthy()
 
       await act(async () => fireEvent.click(start))
@@ -114,7 +114,7 @@ describe('Today', () => {
       await store.replaceAll(data)
       await renderAt('/')
 
-      expect(screen.getByText('This week')).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
       expect(screen.getByRole('button', { name: /of 3 workouts/ })).toBeTruthy()
 
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /This week: / })))
