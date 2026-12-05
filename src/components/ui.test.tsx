@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
-import { NumberInput } from './ui'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Badge, NumberInput, PageHeader, ProgressRing, SegmentedControl, Sheet, Skeleton, Switch } from './ui'
+
+afterEach(cleanup)
 
 function Harness({ initial }: { initial?: number }) {
   const [v, setV] = useState<number | undefined>(initial)
@@ -16,7 +19,6 @@ function Harness({ initial }: { initial?: number }) {
 }
 
 describe('NumberInput', () => {
-  afterEach(cleanup)
   const input = () => screen.getByLabelText('n') as HTMLInputElement
   const type = (s: string) => fireEvent.change(input(), { target: { value: s } })
 
@@ -49,5 +51,167 @@ describe('NumberInput', () => {
     type('2.50')
     fireEvent.blur(input())
     expect(input().value).toBe('2.5')
+  })
+})
+
+describe('Switch', () => {
+  function SwitchHarness() {
+    const [on, setOn] = useState(true)
+    return <Switch checked={on} onChange={setOn} label="Rest timer" />
+  }
+
+  it('exposes role=switch and toggles on click', () => {
+    render(<SwitchHarness />)
+    const sw = screen.getByRole('switch', { name: 'Rest timer' })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(sw)
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(sw)
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('can be disabled', () => {
+    const onChange = vi.fn()
+    render(<Switch checked={false} onChange={onChange} label="Rest timer" disabled />)
+    const sw = screen.getByRole('switch', { name: 'Rest timer' }) as HTMLButtonElement
+    fireEvent.click(sw)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(sw.disabled).toBe(true)
+  })
+})
+
+describe('ProgressRing', () => {
+  it('clamps values to 0–1', () => {
+    const { rerender } = render(<ProgressRing value={1.5} label="Goal" />)
+    const ring = () => screen.getByRole('progressbar', { name: 'Goal' })
+    expect(ring().getAttribute('aria-valuenow')).toBe('1')
+    expect(ring().getAttribute('aria-valuetext')).toBe('100%')
+
+    rerender(<ProgressRing value={-0.4} label="Goal" />)
+    expect(ring().getAttribute('aria-valuenow')).toBe('0')
+
+    rerender(<ProgressRing value={Number.NaN} label="Goal" />)
+    expect(ring().getAttribute('aria-valuenow')).toBe('0')
+
+    rerender(<ProgressRing value={0.5} label="Goal" />)
+    expect(ring().getAttribute('aria-valuenow')).toBe('0.5')
+    expect(ring().getAttribute('aria-valuetext')).toBe('50%')
+  })
+
+  it('renders children in the centre', () => {
+    render(
+      <ProgressRing value={0.25} label="Weekly">
+        <span>1/4</span>
+      </ProgressRing>,
+    )
+    expect(screen.getByText('1/4')).toBeTruthy()
+  })
+})
+
+describe('Badge + Skeleton', () => {
+  it('renders badge tones', () => {
+    render(<Badge tone="warning">Deload</Badge>)
+    const badge = screen.getByText('Deload')
+    expect(badge.className).toContain('text-warning')
+    expect(badge.className).toContain('bg-warning/15')
+  })
+
+  it('renders a decorative skeleton with a shimmer class', () => {
+    render(<Skeleton className="h-4 w-24" />)
+    const el = document.querySelector('.skeleton')!
+    expect(el.getAttribute('aria-hidden')).toBe('true')
+    expect(el.className).toContain('h-4')
+  })
+})
+
+describe('SegmentedControl', () => {
+  function SegmentedHarness() {
+    const [value, setValue] = useState<'subtle' | 'accent'>('subtle')
+    return (
+      <SegmentedControl
+        label="Style"
+        tone="accent"
+        value={value}
+        onChange={setValue}
+        options={[
+          { value: 'subtle', label: 'Subtle' },
+          { value: 'accent', label: 'Accent' },
+        ]}
+      />
+    )
+  }
+
+  it('is a radio group and changes selection', () => {
+    render(<SegmentedHarness />)
+    const radios = screen.getAllByRole('radio')
+    expect(radios).toHaveLength(2)
+    expect(radios[0].getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(radios[1])
+    expect(radios[0].getAttribute('aria-checked')).toBe('false')
+    expect(radios[1].getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('radiogroup', { name: 'Style' })).toBeTruthy()
+  })
+})
+
+describe('Sheet', () => {
+  it('closes on Escape and backdrop click', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Edit">
+        <p>Body</p>
+      </Sheet>,
+    )
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(dialog.parentElement!)
+    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Body')).toBeTruthy()
+  })
+
+  it('dismisses on a downward swipe of the header', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Edit">
+        <p>Body</p>
+      </Sheet>,
+    )
+    const header = screen.getByRole('dialog').firstElementChild as HTMLElement
+    fireEvent.pointerDown(header, { pointerId: 1, pointerType: 'touch', clientY: 0 })
+    fireEvent.pointerMove(header, { pointerId: 1, pointerType: 'touch', clientY: 160 })
+    fireEvent.pointerUp(header, { pointerId: 1, pointerType: 'touch', clientY: 160 })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('ignores short drags and mouse drags', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Edit">
+        <p>Body</p>
+      </Sheet>,
+    )
+    const header = screen.getByRole('dialog').firstElementChild as HTMLElement
+    fireEvent.pointerDown(header, { pointerId: 1, pointerType: 'touch', clientY: 0 })
+    fireEvent.pointerMove(header, { pointerId: 1, pointerType: 'touch', clientY: 12 })
+    fireEvent.pointerUp(header, { pointerId: 1, pointerType: 'touch', clientY: 12 })
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(header, { pointerId: 2, pointerType: 'mouse', clientY: 0 })
+    fireEvent.pointerMove(header, { pointerId: 2, pointerType: 'mouse', clientY: 200 })
+    fireEvent.pointerUp(header, { pointerId: 2, pointerType: 'mouse', clientY: 200 })
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe('PageHeader', () => {
+  it('renders a large title with actions', () => {
+    render(
+      <MemoryRouter>
+        <PageHeader title="Today" large actions={<button>Settings</button>} />
+      </MemoryRouter>,
+    )
+    const heading = screen.getByRole('heading', { name: 'Today' })
+    expect(heading.className).toContain('text-[30px]')
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
   })
 })
