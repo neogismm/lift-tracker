@@ -1,4 +1,15 @@
-// Progression rules — docs/SPEC.md#progression-engine. Pure; all math in the user's unit, kg on the way out.
+// Progression rules, in priority order. Pure; all math in the user's unit, kg on the way out.
+//  1. No history, or a distance exercise → null (the first session sets the baseline).
+//  2. Layoff: last session > 14 days ago → same reps, weight −5% (−10% if > 28 days), snapped down. `layoff`
+//  3. Plateau: same weight and no gain in total working reps over 3 sessions, or a set below repMin in
+//     2 consecutive sessions → weight −10% snapped down, reps = repMin. `deload`
+//  4. Hit the top (every working set reached repMax at one weight): candidate = +1 step (+2 if last RPE ≤ 7).
+//     RPE 10 / failure → `repeat` once first. If Epley predicts < repMin reps at the candidate, `add_reps`
+//     past the top (up to repMax + 5) instead; otherwise `add_weight` with reps = repMin.
+//  5. In range → `add_reps`: same weight, each set's last reps + 1, capped at repMax.
+//  6. Bodyweight: same, but the top → `add_load` (+1 step added weight, or 1 step less assistance).
+//  7. Duration: below targetSeconds (default 60) → `add_time` +5 s/set; at target → `add_load` if weighted, else +5 s.
+// Warmup and drop sets are ignored. Weights are exact multiples of the step (except 0).
 import { estimate1RM, predictReps } from '../oneRepMax'
 import type { ExerciseKind, Unit } from '../types'
 import { floorToStep, round, roundToStep, unitToKg } from '../units'

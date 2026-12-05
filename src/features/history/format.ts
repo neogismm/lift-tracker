@@ -1,4 +1,4 @@
-// Display helpers shared by History and Exercise detail (T7).
+// Display helpers shared by History and Exercise detail.
 import type { PersonalRecord, PRKind } from '../../domain/analytics'
 import { displayWeight, distanceUnit, formatDistance, formatDuration, formatNumber } from '../../domain/units'
 import type { ExerciseKind, Unit, WorkoutSet } from '../../domain/types'

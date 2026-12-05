@@ -1,5 +1,4 @@
-// CONTRACT (owned by T2): props are fixed; T2 upgrades the internals
-// (muscle/equipment filters, recent exercises, create-custom shortcut).
+// Exercise picker sheet: search, muscle/equipment filters, recent exercises, create-custom shortcut.
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useExercises, useWorkouts } from '../data/hooks'
 import { CustomExerciseForm } from '../features/exercises/CustomExerciseForm'

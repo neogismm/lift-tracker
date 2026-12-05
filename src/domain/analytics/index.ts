@@ -1,5 +1,5 @@
-// CONTRACT (owned by ticket T7 — analytics). Signatures are fixed; internals live in sibling files.
-// Rules (docs/SPEC.md#prs-t7): only completed working + failure sets count; a PR must strictly beat a
+// Analytics: PRs, trends, records. Internals live in sibling files.
+// PR rules: only completed working + failure sets count; a PR must strictly beat a
 // previous value (first-ever session and ties are not PRs). Several entries of the same exercise in one
 // workout are merged (volume summed, bests maxed). Exercises missing from `exercisesById` are skipped.
 import type { Exercise, Workout } from '../types'

@@ -1,4 +1,4 @@
-// Export / import of all user data (T8). Pure — no React, no store access.
+// Export / import of all user data. Pure — no React, no store access.
 //   buildExport(snapshot)  → ExportData (the JSON backup format)
 //   parseImport(text)      → ExportData (validated + normalized; throws ImportError with a readable message)
 //   toCsv(workouts, …)     → one row per done set, RFC 4180 quoting

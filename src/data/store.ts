@@ -1,6 +1,6 @@
-// CONTRACT: the data layer every screen talks to. Two implementations:
+// The data layer every screen talks to. Two implementations:
 //   localStore.ts      — localStorage, no login. Used in dev/tests and when Firebase isn't configured.
-//   firestoreStore.ts  — Firestore with offline cache (ticket T1).
+//   firestoreStore.ts  — Firestore with offline cache.
 // UI code must only use this interface (via ./hooks), never Firestore directly.
 import type { Exercise, ExerciseMeta, ExportData, Routine, Settings, Workout } from '../domain/types'
 

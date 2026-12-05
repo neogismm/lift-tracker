@@ -1,5 +1,4 @@
-// CONTRACT (owned by ticket T6 — progression engine). Signature is fixed; T6 implements.
-// Rules are specified in docs/SPEC.md#progression-engine.
+// Progression engine: `suggestNext()` proposes the next session from history. Rules: see engine.ts.
 import type { ExerciseSession } from '../history'
 import type { Exercise, Unit } from '../types'
 import { suggest } from './engine'

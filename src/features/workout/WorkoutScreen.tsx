@@ -37,7 +37,7 @@ function fallbackExercise(id: string): Exercise {
   return { id, name: 'Deleted exercise', kind: 'weight_reps', equipment: 'other', primaryMuscles: [], secondaryMuscles: [], perHand: false, isCustom: true }
 }
 
-// The engines are other tickets' code; a bug there must never take the logger down.
+// A bug in the progression/analytics engines must never take the logger down.
 function safeSuggest(input: SuggestInput): Suggestion | null {
   try {
     return suggestNext(input)

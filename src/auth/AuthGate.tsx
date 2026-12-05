@@ -1,4 +1,4 @@
-// Owned by T1: when Firebase is in use, show a Google sign-in screen until signed in.
+// When Firebase is in use, show a Google sign-in screen until signed in.
 import type { ReactNode } from 'react'
 import { Button, Spinner } from '../components/ui'
 import { usingFirebase } from '../data'

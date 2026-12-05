@@ -1,4 +1,4 @@
-// CONTRACT (owned by T1). Settings (T8) uses this for the account section / sign out.
+// Current auth state for the Settings account section / sign out.
 import { useMemo, useSyncExternalStore } from 'react'
 import { usingFirebase } from '../data'
 import { getSession, signOutUser, subscribeSession, type Session } from './session'

@@ -8,7 +8,7 @@ import { demoData } from '../../data/devSeed'
 import RoutineEdit from '../../pages/RoutineEdit'
 import Routines from '../../pages/Routines'
 
-// The real picker is owned by T2 and may change; a stub keeps this test about the editor.
+// A stub picker keeps this test about the editor.
 vi.mock('../../components/ExercisePicker', () => ({
   ExercisePicker: ({ open, onSelect, onClose }: ExercisePickerProps) =>
     open ? (

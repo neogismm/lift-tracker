@@ -1,5 +1,4 @@
-// Shared domain types. This file is a CONTRACT between tickets — see AGENTS.md
-// before changing anything here.
+// Shared domain types — the source of truth for stored data (also the Firestore/export shape).
 
 export type Unit = 'kg' | 'lb'
 

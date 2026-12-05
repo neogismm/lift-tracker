@@ -1,4 +1,4 @@
-// Dev-only demo data so every ticket can test against realistic history.
+// Dev-only demo data (~8 weeks of realistic history) for testing screens locally.
 // Load it by opening the app with ?demo (dev server only). It REPLACES all local data.
 import { defaultSettings } from '../domain/defaults'
 import { newId } from '../domain/ids'

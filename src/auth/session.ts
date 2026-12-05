@@ -1,4 +1,4 @@
-// Owned by T1. Firebase Auth session as a tiny external store (used by AuthGate and useAuth).
+// Firebase Auth session as a tiny external store (used by AuthGate and useAuth).
 // Only touched when Firebase is configured; Firebase is initialized on first use.
 import {
   getRedirectResult,

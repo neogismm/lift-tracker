@@ -209,15 +209,3 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
     </div>
   )
 }
-
-/** Placeholder used by page stubs until their ticket lands. */
-export function TodoPage({ title, ticket }: { title: string; ticket: string }) {
-  return (
-    <>
-      <PageHeader title={title} />
-      <Page>
-        <EmptyState title="Not built yet">Owned by ticket {ticket}.</EmptyState>
-      </Page>
-    </>
-  )
-}

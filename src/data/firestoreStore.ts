@@ -1,4 +1,4 @@
-// Owned by ticket T1. Implements Store on Firestore with offline persistence.
+// Implements Store on Firestore with offline persistence.
 //
 // Layout: users/{uid}/meta/settings, users/{uid}/{routines|workouts|exercises|exerciseMeta}/{id}.
 //

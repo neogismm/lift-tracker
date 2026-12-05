@@ -1,4 +1,4 @@
-// Owned by T1. The only place Firebase is initialized. Nothing outside src/firebase.ts,
+// The only place Firebase is initialized. Nothing outside src/firebase.ts,
 // src/data/firestoreStore.ts and src/auth/ may import Firebase.
 //
 // Initialization is lazy: importing this module does nothing, so the app runs on the local
