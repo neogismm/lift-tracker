@@ -22,6 +22,8 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
   const [dayToDelete, setDayToDelete] = useState<RoutineDay | null>(null)
   const isActive = settings.activeRoutineId === routine.id
+  // Days that existed when the editor opened must not animate in (the screen already fades in).
+  const [initialDayIds] = useState(() => new Set(initial.days.map((d) => d.id)))
 
   const closePicker = useCallback(() => setPickerDayId(null), [])
   const toggleRow = useCallback((rowId: string) => setExpandedRow((cur) => (cur === rowId ? null : rowId)), [])
@@ -63,9 +65,6 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
                 </Button>
               )
             )}
-            <span>
-              {routine.days.length} {routine.days.length === 1 ? 'day' : 'days'} in rotation
-            </span>
           </div>
         </div>
 
@@ -82,6 +81,7 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
             onToggleRow={toggleRow}
             onAddExercise={() => setPickerDayId(day.id)}
             onDelete={() => deleteDay(day)}
+            animateIn={!initialDayIds.has(day.id)}
             dispatch={dispatch}
           />
         ))}
@@ -116,8 +116,11 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   return (
-    <span role="status" className={`text-xs ${status === 'saved' ? 'text-muted' : 'text-warning'}`}>
-      {status === 'saved' ? 'Saved' : 'Saving…'}
+    // Fixed width so the header doesn't shift between the two labels; keyed so the swap fades.
+    <span role="status" className={`min-w-14 text-right text-xs ${status === 'saved' ? 'text-muted' : 'text-warning'}`}>
+      <span key={status} className="animate-fade-in">
+        {status === 'saved' ? 'Saved' : 'Saving…'}
+      </span>
     </span>
   )
 }

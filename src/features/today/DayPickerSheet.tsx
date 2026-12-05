@@ -38,7 +38,7 @@ export function DayPickerSheet({
                       <li key={day.id}>
                         <button
                           type="button"
-                          className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-surface-2 px-4 py-2 text-left active:bg-border"
+                          className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-surface-2 px-4 py-2 text-left transition-colors active:bg-border"
                           onClick={() => onSelect(routine, day)}
                         >
                           <span className="min-w-0 flex-1">

@@ -16,6 +16,7 @@ export function DayCard({
   onToggleRow,
   onAddExercise,
   onDelete,
+  animateIn,
   dispatch,
 }: {
   day: RoutineDay
@@ -28,11 +29,15 @@ export function DayCard({
   onToggleRow: (rowId: string) => void
   onAddExercise: () => void
   onDelete: () => void
+  /** The day was added after the editor opened. */
+  animateIn?: boolean
   dispatch: Dispatch<RoutineAction>
 }) {
   const [name, setName] = useState(day.name)
+  // Rows that already existed when this card mounted shouldn't animate in.
+  const [initialRowIds] = useState(() => new Set(day.exercises.map((rx) => rx.id)))
   return (
-    <section aria-label={`Day ${index + 1}`} className="rounded-xl border border-border/60 bg-surface p-3">
+    <section aria-label={`Day ${index + 1}`} className={`rounded-xl border border-border/60 bg-surface p-3 ${animateIn ? 'animate-rise' : ''}`}>
       <div className="flex items-center gap-1">
         <input
           aria-label={`Day ${index + 1} name`}
@@ -71,6 +76,7 @@ export function DayCard({
               meta={exerciseMeta[rx.exerciseId]}
               expanded={expandedRow === rx.id}
               onToggle={() => onToggleRow(rx.id)}
+              animateIn={!initialRowIds.has(rx.id)}
               dispatch={dispatch}
             />
           ))}

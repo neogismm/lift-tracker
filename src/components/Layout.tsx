@@ -25,7 +25,16 @@ export function Layout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <div className={`flex-1 ${hideNav ? '' : 'pb-20'}`}>{ready ? <Outlet /> : <Spinner />}</div>
+      <div className={`flex-1 ${hideNav ? '' : 'pb-20'}`}>
+        {ready ? (
+          // Keyed by path so each screen fades in on navigation.
+          <div key={pathname} className="animate-page">
+            <Outlet />
+          </div>
+        ) : (
+          <Spinner />
+        )}
+      </div>
       {!hideNav && (
         <nav className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-border/60 bg-bg/95 backdrop-blur">
           <div className="mx-auto grid max-w-2xl grid-cols-5">
@@ -35,10 +44,10 @@ export function Layout() {
                 to={n.to}
                 end={n.to === '/'}
                 className={({ isActive }) =>
-                  `flex flex-col items-center gap-0.5 py-2 text-[11px] ${isActive ? 'text-accent' : 'text-muted'}`
+                  `group flex flex-col items-center gap-0.5 py-2 text-[11px] transition-colors duration-200 ${isActive ? 'text-accent' : 'text-muted active:text-text'}`
                 }
               >
-                {n.icon}
+                <span className="transition-transform duration-150 group-active:scale-90">{n.icon}</span>
                 {n.label}
               </NavLink>
             ))}

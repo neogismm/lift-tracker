@@ -17,8 +17,8 @@ export function Chip({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${
-        selected ? 'border-accent bg-accent text-accent-ink font-medium' : 'border-border bg-surface-2 text-text active:bg-border'
+      className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition-colors duration-200 ${
+        selected ? 'border-accent bg-accent text-accent-ink' : 'border-border bg-surface-2 text-text active:bg-border'
       } ${className}`}
     >
       {children}

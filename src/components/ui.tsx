@@ -1,5 +1,5 @@
 // Shared UI primitives. Keep this small; feature-specific components live with their feature.
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -21,7 +21,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 rounded-lg transition disabled:opacity-40 ${sizeClass} ${variantClass[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg transition active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100 ${sizeClass} ${variantClass[variant]} ${className}`}
       {...props}
     />
   )
@@ -109,7 +109,22 @@ function parseNumberText(raw: string): number | undefined {
   return t === '' ? undefined : Number(t)
 }
 
-/** Bottom sheet on phones, centered dialog on wide screens. */
+/** True when the browser can animate and the user hasn't asked for reduced motion (false in tests/jsdom). */
+function canAnimate(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+const SHEET_EXIT_MS = 200
+
+/** Renders its children, but while `frozen` keeps showing the last children it rendered unfrozen. */
+const Frozen = memo(
+  function Frozen({ children }: { frozen: boolean; children: ReactNode }) {
+    return <>{children}</>
+  },
+  (_prev, next) => next.frozen,
+)
+
+/** Bottom sheet on phones, centered dialog on wide screens. Slides in, and out again on close. */
 export function Sheet({
   open,
   onClose,
@@ -121,30 +136,58 @@ export function Sheet({
   title?: ReactNode
   children: ReactNode
 }) {
+  // While closing, keep showing what was on screen when it was last open (the caller may already have
+  // cleared the content, e.g. `{spec && …}`) via <Frozen>, then unmount after the exit animation.
+  const [closing, setClosing] = useState(false)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    setClosing(!open && canAnimate())
+  }
+
+  useEffect(() => {
+    if (!closing) return
+    const t = setTimeout(() => setClosing(false), SHEET_EXIT_MS)
+    return () => clearTimeout(t)
+  }, [closing])
+
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
-  if (!open) return null
+
+  if (!open && !closing) return null
+  const exiting = !open
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center" onClick={onClose}>
+    <div
+      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center ${
+        exiting ? 'pointer-events-none animate-backdrop-out' : 'animate-backdrop-in'
+      }`}
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-modal="true"
-        className="pb-safe flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-surface sm:rounded-2xl"
+        className={`pb-safe flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-surface shadow-2xl shadow-black/50 sm:rounded-2xl ${
+          exiting ? 'animate-sheet-out sm:animate-dialog-out' : 'animate-sheet-in sm:animate-dialog-in'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
-          <div className="font-semibold">{title}</div>
+          <div className="font-semibold">
+            <Frozen frozen={exiting}>{title}</Frozen>
+          </div>
           <button aria-label="Close" className="rounded-lg p-1 text-muted active:bg-surface-2" onClick={onClose}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M18 6L6 18M6 6l12 12" />
             </svg>
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <Frozen frozen={exiting}>{children}</Frozen>
+        </div>
       </div>
     </div>
   )
@@ -152,7 +195,7 @@ export function Sheet({
 
 export function Spinner() {
   return (
-    <div className="flex justify-center p-8">
+    <div className="flex animate-fade-in justify-center p-8 [animation-delay:250ms]">
       <div className="h-6 w-6 animate-spin rounded-full border-2 border-border border-t-accent" />
     </div>
   )
@@ -160,7 +203,7 @@ export function Spinner() {
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+    <div className="flex animate-fade-in flex-col items-center gap-3 px-6 py-12 text-center">
       <div className="font-medium">{title}</div>
       {children && <div className="text-sm text-muted">{children}</div>}
     </div>

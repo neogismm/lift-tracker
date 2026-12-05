@@ -128,7 +128,7 @@ export function StepsSection() {
 export function BodyweightSection() {
   const { unit, bodyweightKg } = useSettings()
   return (
-    <Section title="Body" footer="Optional. Leave empty if you don't want to track it.">
+    <Section title="Body" footer="Optional.">
       <Row label="Bodyweight">
         <DecimalField
           aria-label={`Bodyweight in ${unit}`}

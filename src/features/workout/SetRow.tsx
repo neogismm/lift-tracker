@@ -14,6 +14,8 @@ export interface SetRowProps {
   unit: Unit
   /** Weight step in `unit` (0 = no steps, e.g. bands). */
   step: number
+  /** Play a short entrance animation (the row was added after the screen opened). */
+  animateIn?: boolean
   fields: readonly [Field, Field]
   onChange: (patch: Partial<WorkoutSet>, immediate?: boolean) => void
   onCommit: () => void
@@ -24,9 +26,11 @@ export interface SetRowProps {
 }
 
 export function SetRow(props: SetRowProps) {
-  const { kind, set, badge, previous, placeholder, unit, step, fields, onChange, onCommit } = props
+  const { kind, set, badge, previous, placeholder, unit, step, animateIn, fields, onChange, onCommit } = props
   const refs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
   const [weightFocused, setWeightFocused] = useState(false)
+  // Pop the check only after a tap here, not for sets that were already done when the screen opened.
+  const [tapped, setTapped] = useState(false)
   const done = set.done
   const isBodyweight = kind === 'bodyweight_reps'
   const effectiveWeight = set.weightKg ?? placeholder.weightKg
@@ -39,7 +43,7 @@ export function SetRow(props: SetRowProps) {
   }
 
   return (
-    <div className={`rounded-lg px-1 py-1 ${done ? 'bg-accent/10' : ''}`}>
+    <div className={`rounded-lg px-1 py-1 transition-colors duration-300 ${done ? 'bg-accent/10' : ''} ${animateIn ? 'animate-rise' : ''}`}>
       <div className={`grid items-center gap-1.5 ${ROW_GRID[kind]}`}>
         {weightFocused && !done ? (
           // −/+ replace badge + previous while the weight field is focused: no layout shift on blur, so the
@@ -115,11 +119,23 @@ export function SetRow(props: SetRowProps) {
             done ? 'bg-accent text-accent-ink' : 'bg-surface-2 text-muted active:bg-border'
           }`}
           onClick={() => {
+            setTapped(true)
             const missing = props.onToggle()
             if (missing) refs.current[missing]?.focus()
           }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            key={done ? 'done' : 'todo'}
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={done && tapped ? 'animate-pop' : undefined}
+          >
             <path d="M5 12l5 5L20 7" />
           </svg>
         </button>

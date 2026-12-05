@@ -55,13 +55,13 @@ export function ExerciseCharts({ exercise, unit, points }: { exercise: Exercise;
         <Segmented ariaLabel="Chart range" options={RANGES.map((r) => ({ value: r.value, label: r.label }))} value={range} onChange={setRange} />
       </div>
       {groups.map((g) => (
-        <ChartCard key={g.key} group={g} data={inRange} rangeLabel={range === 'All' ? 'all time' : `last ${range}`} />
+        <ChartCard key={g.key} group={g} data={inRange} />
       ))}
     </section>
   )
 }
 
-function ChartCard({ group, data: points, rangeLabel }: { group: ChartGroup; data: ExerciseTrendPoint[]; rangeLabel: string }) {
+function ChartCard({ group, data: points }: { group: ChartGroup; data: ExerciseTrendPoint[] }) {
   const [metricKey, setMetricKey] = useState(group.metrics[0].key)
   const metric = group.metrics.find((m) => m.key === metricKey) ?? group.metrics[0]
   const data = useMemo<Datum[]>(
@@ -94,9 +94,7 @@ function ChartCard({ group, data: points, rangeLabel }: { group: ChartGroup; dat
           <div className="flex flex-wrap items-baseline gap-x-2 px-1">
             <span className="text-2xl font-semibold tabular-nums">{metric.format(last.value)}</span>
             {delta != null && Math.abs(delta) > 1e-9 && (
-              <span className={`text-sm tabular-nums ${improved ? 'text-success' : 'text-muted'}`}>
-                {metric.delta(delta)} <span className="text-muted">· {rangeLabel}</span>
-              </span>
+              <span className={`text-sm tabular-nums ${improved ? 'text-success' : 'text-muted'}`}>{metric.delta(delta)}</span>
             )}
           </div>
           <div className="mt-2 -ml-1">
@@ -147,7 +145,15 @@ function TrendChart({ type, metric, data }: { type: 'line' | 'bar'; metric: Metr
         <XAxis {...axisProps} dataKey="date" tickFormatter={(d: number) => formatShortDate(d, false)} minTickGap={24} />
         {yAxis}
         {tooltip}
-        <Bar dataKey="value" fill={ACCENT} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+        <Bar
+          dataKey="value"
+          fill={ACCENT}
+          radius={[3, 3, 0, 0]}
+          maxBarSize={28}
+          isAnimationActive
+          animationDuration={450}
+          animationEasing="ease-out"
+        />
       </BarChart>
     )
   }
@@ -175,7 +181,9 @@ function TrendChart({ type, metric, data }: { type: 'line' | 'bar'; metric: Metr
         strokeWidth={2}
         dot={data.length <= 40 ? { r: 3, fill: ACCENT, strokeWidth: 0 } : false}
         activeDot={{ r: 5, fill: ACCENT, stroke: '#09090b', strokeWidth: 2 }}
-        isAnimationActive={false}
+        isAnimationActive
+        animationDuration={450}
+        animationEasing="ease-out"
       />
     </LineChart>
   )

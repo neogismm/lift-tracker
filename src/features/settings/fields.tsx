@@ -37,8 +37,20 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void
   label: string
 }) {
+  const index = Math.max(0, options.findIndex((o) => o.value === value))
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg bg-surface-2 p-1">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="relative inline-grid grid-flow-col rounded-lg bg-surface-2 p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(3.5rem, 1fr))` }}
+    >
+      {/* Sliding selection pill, one column wide. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-1 left-1 rounded-md bg-accent transition-transform duration-200 ease-out"
+        style={{ width: `calc((100% - 0.5rem) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
+      />
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -48,8 +60,8 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.value)}
-            className={`h-9 min-w-14 rounded-md px-4 text-sm font-medium transition ${
-              active ? 'bg-accent text-accent-ink' : 'text-muted active:bg-border'
+            className={`relative z-10 h-10 rounded-md px-4 text-sm font-medium transition-colors ${
+              active ? 'text-accent-ink' : 'text-muted active:bg-border'
             }`}
           >
             {o.label}

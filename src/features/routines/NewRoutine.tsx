@@ -31,7 +31,7 @@ export function NewRoutine() {
                 <button
                   type="button"
                   onClick={() => create(t)}
-                  className="flex min-h-14 w-full flex-col justify-center rounded-xl border border-border/60 bg-surface px-4 py-3 text-left active:bg-surface-2"
+                  className="flex min-h-14 w-full flex-col justify-center rounded-xl border border-border/60 bg-surface px-4 py-3 text-left transition-colors active:bg-surface-2"
                 >
                   <span className="font-semibold">{t.label}</span>
                   <span className="text-sm text-muted">

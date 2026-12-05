@@ -12,7 +12,10 @@ export function RecentWorkouts({ workouts, now }: { workouts: Workout[]; now: nu
     <section>
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-medium text-muted">Recent</h2>
-        <Link to={paths.history()} className="-my-2 py-2 pl-4 text-sm text-accent">
+        <Link
+          to={paths.history()}
+          className="-my-2.5 py-2.5 pl-4 text-sm text-accent transition-opacity active:opacity-70"
+        >
           See all
         </Link>
       </div>
@@ -21,7 +24,10 @@ export function RecentWorkouts({ workouts, now }: { workouts: Workout[]; now: nu
           const sets = doneSetCount(w)
           return (
             <li key={w.id}>
-              <Link to={paths.workout(w.id)} className="flex min-h-14 items-center gap-3 px-4 py-2.5 active:bg-surface-2">
+              <Link
+                to={paths.workout(w.id)}
+                className="flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors active:bg-surface-2"
+              >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{w.name || 'Workout'}</span>
                   <span className="block text-xs text-muted">{formatDay(w.startedAt, now)}</span>

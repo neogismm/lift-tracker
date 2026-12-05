@@ -54,7 +54,9 @@ function FirebaseGate({ children }: { children: ReactNode }) {
 
 function Screen({ children }: { children: ReactNode }) {
   return (
-    <main className="pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center bg-bg px-6 text-center">{children}</main>
+    <main className="pt-safe pb-safe flex min-h-dvh flex-col items-center justify-center bg-bg px-6 text-center">
+      <div className="flex w-full animate-rise flex-col items-center">{children}</div>
+    </main>
   )
 }
 

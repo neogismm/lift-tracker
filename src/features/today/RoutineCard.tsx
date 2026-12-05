@@ -32,7 +32,10 @@ export function RoutineCard({
   return (
     <Card>
       <div className="flex items-center justify-between gap-2">
-        <Link to={paths.routine(routine.id)} className="-my-2 min-w-0 truncate py-2 text-sm text-muted active:text-text">
+        <Link
+          to={paths.routine(routine.id)}
+          className="-my-2.5 min-w-0 truncate py-2.5 text-sm text-muted transition-colors active:text-text"
+        >
           {routine.name}
         </Link>
         {day && routine.days.length > 1 && <span className="shrink-0 text-xs text-muted">Next up</span>}

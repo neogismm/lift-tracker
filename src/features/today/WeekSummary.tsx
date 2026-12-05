@@ -21,7 +21,7 @@ export function WeekSummary({ workouts, now }: { workouts: Workout[]; now: numbe
         {LABELS.map((label, i) => (
           <li key={i} className="flex flex-col items-center gap-1">
             <span
-              className={`h-2.5 w-2.5 rounded-full ${trained[i] ? 'bg-accent' : i === today ? 'border border-muted' : 'bg-surface-2'}`}
+              className={`h-2.5 w-2.5 rounded-full transition-colors duration-200 ${trained[i] ? 'bg-accent' : i === today ? 'border border-muted' : 'bg-surface-2'}`}
               aria-label={trained[i] ? 'trained' : undefined}
             />
             <span className={`text-[10px] ${i === today ? 'font-semibold text-text' : 'text-muted'}`}>{label}</span>

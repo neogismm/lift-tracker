@@ -54,6 +54,7 @@ export function ExerciseCard({
   api,
   isFirst,
   isLast,
+  animateIn,
   onSwap,
   onMove,
   onRemove,
@@ -65,6 +66,8 @@ export function ExerciseCard({
   api: WorkoutApi
   isFirst: boolean
   isLast: boolean
+  /** Play a short entrance animation (the card was added after the screen opened). */
+  animateIn?: boolean
   onSwap: () => void
   onMove: (dir: -1 | 1) => void
   onRemove: () => void
@@ -76,6 +79,8 @@ export function ExerciseCard({
   const [menuOpen, setMenuOpen] = useState(false)
   const [setMenuId, setSetMenuId] = useState<string | null>(null)
   const [label1, label2] = columnLabels(kind, unit, exercise.perHand)
+  // Rows present when the card opened stay still; only sets added later rise in.
+  const [initialSetIds] = useState(() => new Set(entry.sets.map((s) => s.id)))
 
   const rows = entry.sets.map((set, i) => ({ set, badge: setBadge(entry.sets, i), ...resolveRow(entry.sets, i, kind, session, suggestion) }))
 
@@ -106,10 +111,10 @@ export function ExerciseCard({
   const menuBadge = rows.find((r) => r.set.id === setMenuId)?.badge
 
   return (
-    <Card className="px-3 py-3">
+    <Card className={`px-3 py-3 ${animateIn ? 'animate-rise' : ''}`}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <Link to={paths.exercise(exercise.id)} className="block truncate text-base font-semibold active:opacity-70">
+          <Link to={paths.exercise(exercise.id)} className="block truncate text-base font-semibold transition-opacity active:opacity-70">
             {exercise.name}
           </Link>
           <div className="mt-0.5 text-xs text-muted">{targetLine(target, kind)}</div>
@@ -117,7 +122,7 @@ export function ExerciseCard({
         <button
           type="button"
           aria-label={`${exercise.name} options`}
-          className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
+          className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
           onClick={() => setMenuOpen(true)}
         >
           <DotsIcon />
@@ -134,7 +139,11 @@ export function ExerciseCard({
       )}
       {ctx.exerciseNote && <div className="mt-2 text-xs whitespace-pre-line text-muted">📌 {ctx.exerciseNote}</div>}
       {entry.notes && (
-        <button type="button" className="mt-2 block w-full text-left text-xs whitespace-pre-line text-muted italic" onClick={onEditNotes}>
+        <button
+          type="button"
+          className="mt-1 block min-h-10 w-full rounded-lg py-2 text-left text-xs leading-relaxed whitespace-pre-line text-muted italic transition-colors active:bg-surface-2"
+          onClick={onEditNotes}
+        >
           {entry.notes}
         </button>
       )}
@@ -158,6 +167,7 @@ export function ExerciseCard({
             placeholder={placeholder}
             unit={unit}
             step={step}
+            animateIn={!initialSetIds.has(set.id)}
             fields={fields}
             onChange={(patch, immediate) => change(set.id, patch, immediate)}
             onCommit={api.flush}

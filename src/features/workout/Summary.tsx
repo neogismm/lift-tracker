@@ -2,7 +2,11 @@ import { Button, Card } from '../../components/ui'
 import type { PersonalRecord } from '../../domain/analytics'
 import type { Exercise, Unit, Workout } from '../../domain/types'
 import { displayWeight, formatDuration } from '../../domain/units'
-import { PR_LABEL, formatPRValue, formatPrevious, summarizeWorkout } from './logic'
+import { formatSets } from '../exercise-detail/formatSets'
+import { PR_LABEL, formatPRValue, summarizeWorkout } from './logic'
+
+/** Small entrance stagger: 60 ms steps, capped so nothing waits long. */
+const riseDelay = (step: number) => ({ animationDelay: `${Math.min(step, 5) * 60}ms` })
 
 export function WorkoutSummary({
   workout,
@@ -22,8 +26,8 @@ export function WorkoutSummary({
 
   return (
     <main className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-2xl flex-col gap-4 px-4 py-6">
-      <div className="flex flex-col items-center gap-2 pt-4 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-ink">
+      <div className="flex animate-rise flex-col items-center gap-2 pt-4 text-center">
+        <div className="flex h-14 w-14 animate-pop items-center justify-center rounded-full bg-accent text-accent-ink">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 12l5 5L20 7" />
           </svg>
@@ -35,48 +39,56 @@ export function WorkoutSummary({
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <Stat label="Duration" value={formatDuration(s.durationMs / 1000)} />
-        <Stat label="Sets" value={String(s.sets)} />
-        <Stat label={`Volume (${unit})`} value={Math.round(displayWeight(s.volumeKg, unit)).toLocaleString()} />
+        <Stat label="Duration" value={formatDuration(s.durationMs / 1000)} delay={1} />
+        <Stat label="Sets" value={String(s.sets)} delay={2} />
+        <Stat label={`Volume (${unit})`} value={Math.round(displayWeight(s.volumeKg, unit)).toLocaleString()} delay={3} />
       </div>
 
       {prs.length > 0 && (
-        <Card>
-          <div className="mb-2 font-semibold text-warning">
-            {prs.length === 1 ? 'New personal record' : `${prs.length} new personal records`}
-          </div>
-          <ul className="flex flex-col gap-2">
-            {prs.map((pr, i) => (
-              <li key={`${pr.exerciseId}-${pr.kind}-${i}`} className="text-sm">
-                <div className="font-medium">{name(pr.exerciseId)}</div>
-                <div className="text-muted">
-                  {PR_LABEL[pr.kind]}: <span className="text-text">{formatPRValue(pr.kind, pr.value, unit)}</span>
-                  {pr.previous != null && <> (was {formatPRValue(pr.kind, pr.previous, unit)})</>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className="animate-rise" style={riseDelay(4)}>
+          <Card className="ring-1 ring-warning/30">
+            <div className="mb-2 flex items-center gap-1.5 font-semibold text-warning">
+              <TrophyIcon />
+              <span>{prs.length === 1 ? 'New personal record' : `${prs.length} new personal records`}</span>
+            </div>
+            <ul className="flex flex-col gap-2">
+              {prs.map((pr, i) => (
+                <li key={`${pr.exerciseId}-${pr.kind}-${i}`} className="text-sm">
+                  <div className="font-medium">{name(pr.exerciseId)}</div>
+                  <div className="text-muted">
+                    {PR_LABEL[pr.kind]}: <span className="text-text">{formatPRValue(pr.kind, pr.value, unit)}</span>
+                    {pr.previous != null && <> (was {formatPRValue(pr.kind, pr.previous, unit)})</>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
       )}
 
       {workout.exercises.length > 0 && (
-        <Card>
-          <ul className="flex flex-col gap-2">
-            {workout.exercises.map((e) => {
-              const ex = exercisesById.get(e.exerciseId)
-              const done = e.sets.filter((x) => x.done && x.type !== 'warmup')
-              return (
-                <li key={e.id} className="text-sm">
-                  <div className="font-medium">{name(e.exerciseId)}</div>
-                  <div className="text-muted">
-                    {ex ? done.map((x) => formatPrevious(x, ex.kind, unit)).join(', ') || '—' : `${done.length} sets`}
-                    {ex?.kind === 'weight_reps' && done.length > 0 && ` · ${unit}${ex.perHand ? ' / hand' : ''}`}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </Card>
+        <div className="animate-rise" style={riseDelay(5)}>
+          <Card>
+            <ul className="flex flex-col gap-2">
+              {workout.exercises.map((e) => {
+                const ex = exercisesById.get(e.exerciseId)
+                const done = e.sets.filter((x) => x.done && x.type !== 'warmup')
+                const line =
+                  done.length === 0
+                    ? '—'
+                    : ex
+                      ? `${formatSets(done, ex, unit)}${ex.perHand ? ' · per hand' : ''}`
+                      : `${done.length} sets`
+                return (
+                  <li key={e.id} className="text-sm">
+                    <div className="font-medium">{name(e.exerciseId)}</div>
+                    <div className="text-muted">{line}</div>
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+        </div>
       )}
 
       <div className="mt-auto pt-2">
@@ -88,11 +100,31 @@ export function WorkoutSummary({
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, delay }: { label: string; value: string; delay: number }) {
   return (
-    <div className="rounded-xl border border-border/60 bg-surface px-2 py-3 text-center">
+    <div className="animate-rise rounded-xl border border-border/60 bg-surface px-2 py-3 text-center" style={riseDelay(delay)}>
       <div className="truncate text-lg font-semibold tabular-nums">{value}</div>
       <div className="text-xs text-muted">{label}</div>
     </div>
+  )
+}
+
+function TrophyIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className="shrink-0"
+    >
+      <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+      <path d="M17 5h2a2 2 0 0 1 0 4h-2M7 5H5a2 2 0 0 0 0 4h2" />
+    </svg>
   )
 }

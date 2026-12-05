@@ -23,6 +23,9 @@ export function FilterBar({
 }) {
   const chipCount = value.muscles.length + value.equipment.length + (value.customOnly ? 1 : 0)
   const [expanded, setExpanded] = useState(defaultExpanded || chipCount > 0)
+  // Chips that are already expanded when the screen opens are part of the page fade; only
+  // fade the panel when the user opens it afterwards (avoids animating the same content twice).
+  const [userToggled, setUserToggled] = useState(false)
 
   return (
     <div className="flex flex-col gap-2">
@@ -55,7 +58,10 @@ export function FilterBar({
           type="button"
           aria-expanded={expanded}
           aria-label="Filters"
-          onClick={() => setExpanded((x) => !x)}
+          onClick={() => {
+            setExpanded((x) => !x)
+            setUserToggled(true)
+          }}
           className={`relative flex h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm ${
             chipCount ? 'border-accent text-accent' : 'border-border text-muted'
           } bg-surface-2 active:bg-border`}
@@ -68,7 +74,7 @@ export function FilterBar({
       </div>
 
       {expanded && (
-        <>
+        <div className={`flex flex-col gap-2 ${userToggled ? 'animate-fade-in' : ''}`}>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]" role="group" aria-label="Muscles">
             {MUSCLES.map((m: Muscle) => (
               <Chip key={m} selected={value.muscles.includes(m)} onClick={() => onChange({ ...value, muscles: toggle(value.muscles, m) })}>
@@ -99,7 +105,7 @@ export function FilterBar({
               Clear filters
             </button>
           )}
-        </>
+        </div>
       )}
     </div>
   )

@@ -17,24 +17,31 @@ export interface ExercisePickerProps {
 }
 
 export function ExercisePicker(props: ExercisePickerProps) {
-  // Unmounted while closed, so every open starts fresh (empty search, browse mode).
-  return props.open ? <PickerSheet {...props} /> : null
+  return <PickerSheet {...props} />
 }
 
-function PickerSheet({ onClose, onSelect, title = 'Add exercise' }: ExercisePickerProps) {
+function PickerSheet({ open, onClose, onSelect, title = 'Add exercise' }: ExercisePickerProps) {
   const [creating, setCreating] = useState<{ name: string } | null>(null)
+  // The body is unmounted while closed (after the sheet's exit animation), so every open starts fresh
+  // (empty search, browse mode).
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setCreating(null)
+  }
   const pick = (id: string) => {
     onSelect(id)
     onClose()
   }
 
   return (
-    <Sheet open onClose={onClose} title={creating ? 'New exercise' : title}>
-      {creating ? (
-        <CustomExerciseForm initialName={creating.name} onCancel={() => setCreating(null)} onSaved={(e) => pick(e.id)} />
-      ) : (
-        <PickerBody onPick={pick} onCreate={(name) => setCreating({ name })} />
-      )}
+    <Sheet open={open} onClose={onClose} title={creating ? 'New exercise' : title}>
+      {open &&
+        (creating ? (
+          <CustomExerciseForm initialName={creating.name} onCancel={() => setCreating(null)} onSaved={(e) => pick(e.id)} />
+        ) : (
+          <PickerBody onPick={pick} onCreate={(name) => setCreating({ name })} />
+        ))}
     </Sheet>
   )
 }

@@ -52,8 +52,7 @@ export function InstallSection() {
       ) : (
         <p className="text-sm text-muted">
           Use your browser's menu → <span className="text-text">Install app</span> /{' '}
-          <span className="text-text">Add to Home screen</span>. Chrome and Edge show it once the page has loaded;
-          some browsers can't install web apps.
+          <span className="text-text">Add to Home screen</span>.
         </p>
       )}
     </Section>

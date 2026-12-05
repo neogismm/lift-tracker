@@ -25,7 +25,7 @@ export function HistoryRow({
   ].filter(Boolean)
 
   return (
-    <Link to={paths.workout(workout.id)} className="flex min-h-14 items-center gap-3 px-3 py-2.5 active:bg-surface-2">
+    <Link to={paths.workout(workout.id)} className="flex min-h-14 items-center gap-3 px-3 py-2.5 transition-colors active:bg-surface-2">
       <div className="w-10 shrink-0 text-center leading-tight">
         <div className="text-[10px] font-medium uppercase text-muted">{d.toLocaleDateString(undefined, { weekday: 'short' })}</div>
         <div className="text-lg font-semibold tabular-nums">{d.getDate()}</div>

@@ -74,6 +74,9 @@ export function WorkoutScreen({ id }: { id: string }) {
   const [notesFor, setNotesFor] = useState<string | null>(null) // 'workout' or an entry id
   const [menuOpen, setMenuOpen] = useState(false)
 
+  // Cards present when the screen opened stay still; only exercises added later rise in.
+  const [initialEntryIds] = useState(() => new Set(workout?.exercises.map((e) => e.id) ?? []))
+
   const live = workout != null && workout.endedAt == null
   useWakeLock(live && summary == null)
 
@@ -291,6 +294,7 @@ export function WorkoutScreen({ id }: { id: string }) {
               api={api}
               isFirst={i === 0}
               isLast={i === workout.exercises.length - 1}
+              animateIn={!initialEntryIds.has(entry.id)}
               onSwap={() => setPicker({ mode: 'swap', entryId: entry.id })}
               onMove={(dir) => draft.update((w) => moveEntry(w, entry.id, dir), { immediate: true })}
               onRemove={() => removeExercise(entry.id)}
@@ -301,9 +305,6 @@ export function WorkoutScreen({ id }: { id: string }) {
 
         <Button size="lg" className="w-full" onClick={() => setPicker({ mode: 'add' })}>
           + Add exercise
-        </Button>
-        <Button variant="primary" size="lg" className="w-full" onClick={finish}>
-          {live ? 'Finish workout' : 'Save changes'}
         </Button>
       </main>
 

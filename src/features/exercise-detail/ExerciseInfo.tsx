@@ -93,18 +93,21 @@ export function ExerciseInfo({ exercise }: { exercise: Exercise }) {
             <path d="M6 9l6 6 6-6" />
           </svg>
         </button>
-        {open &&
-          (instructions === null ? (
-            <p className="py-2 text-sm text-muted">Loading…</p>
-          ) : instructions.length === 0 ? (
-            <p className="py-2 text-sm text-muted">No instructions for this exercise.</p>
-          ) : (
-            <ol className="list-decimal space-y-2 py-2 pl-5 text-sm leading-relaxed text-text/90">
-              {instructions.map((step, i) => (
-                <li key={i}>{step}</li>
-              ))}
-            </ol>
-          ))}
+        {open && (
+          <div className="animate-fade-in">
+            {instructions === null ? (
+              <p className="py-2 text-sm text-muted">Loading…</p>
+            ) : instructions.length === 0 ? (
+              <p className="py-2 text-sm text-muted">No instructions for this exercise.</p>
+            ) : (
+              <ol className="list-decimal space-y-2 py-2 pl-5 text-sm leading-relaxed text-text/90">
+                {instructions.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
       </div>
     </Card>
   )

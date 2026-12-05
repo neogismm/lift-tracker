@@ -27,15 +27,17 @@ interface RowProps {
   meta: ExerciseMeta | undefined
   expanded: boolean
   onToggle: () => void
+  /** The row was added after the day card mounted. */
+  animateIn?: boolean
   dispatch: Dispatch<RoutineAction>
 }
 
 export function ExerciseRow(props: RowProps) {
-  const { rx, exercise, expanded, onToggle } = props
+  const { rx, exercise, expanded, onToggle, animateIn } = props
   const kind: ExerciseKind = exercise?.kind ?? 'weight_reps'
   const panelId = `rx-panel-${rx.id}`
   return (
-    <li className="py-1">
+    <li className={`py-1 ${animateIn ? 'animate-rise' : ''}`}>
       <button
         type="button"
         aria-expanded={expanded}
@@ -109,7 +111,7 @@ function RowPanel({
   const showStep = !!exercise && kind !== 'distance'
 
   return (
-    <div id={panelId} className="mt-1 flex flex-col gap-3 rounded-lg bg-bg/60 p-3">
+    <div id={panelId} className="mt-1 flex animate-rise flex-col gap-3 rounded-lg bg-bg/60 p-3">
       <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
         <Field label="Sets">
           <Stepper label="Sets" value={draft.sets ?? rx.sets} min={1} max={MAX_SETS} onChange={(sets) => change({ sets })} />

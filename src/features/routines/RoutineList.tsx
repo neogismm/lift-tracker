@@ -82,7 +82,13 @@ export function RoutineList() {
             {showArchived ? 'Hide archived' : `Show archived (${archived.length})`}
           </Button>
         )}
-        {showArchived && archived.map((r) => <RoutineCard key={r.id} routine={r} active={false} onMenu={() => setMenuFor(r)} />)}
+        {showArchived && (
+          <div className="flex animate-fade-in flex-col gap-3">
+            {archived.map((r) => (
+              <RoutineCard key={r.id} routine={r} active={false} onMenu={() => setMenuFor(r)} />
+            ))}
+          </div>
+        )}
       </Page>
 
       <Sheet open={menuFor != null} onClose={() => setMenuFor(null)} title={menuFor?.name}>
@@ -128,7 +134,7 @@ function RoutineCard({
   const n = exerciseCount(routine)
   return (
     <article className={`flex items-stretch rounded-xl border bg-surface ${active ? 'border-accent/50' : 'border-border/60'}`}>
-      <Link to={paths.routine(routine.id)} className="flex min-w-0 flex-1 flex-col gap-1 rounded-l-xl p-4 active:bg-surface-2">
+      <Link to={paths.routine(routine.id)} className="flex min-w-0 flex-1 flex-col gap-1 rounded-l-xl p-4 transition-colors active:bg-surface-2">
         <span className="flex items-center gap-2">
           <span className="truncate font-semibold">{routine.name}</span>
           {active && <Badge>Active</Badge>}
@@ -145,7 +151,7 @@ function RoutineCard({
       <button
         type="button"
         aria-label={`Actions for ${routine.name}`}
-        className="flex w-12 shrink-0 items-center justify-center rounded-r-xl text-muted active:bg-surface-2"
+        className="flex w-12 shrink-0 items-center justify-center rounded-r-xl text-muted transition-colors active:bg-surface-2"
         onClick={onMenu}
       >
         <Icon name="more" size={22} />
