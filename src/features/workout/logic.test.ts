@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { PersonalRecord, PRKind } from '../../domain/analytics'
 import { defaultSettings } from '../../domain/defaults'
 import { getExerciseSessions } from '../../domain/history'
 import type { Suggestion } from '../../domain/progression'
@@ -6,29 +7,41 @@ import type { Exercise, ExerciseKind, Workout, WorkoutExercise, WorkoutSet } fro
 import { displayWeight, unitToKg } from '../../domain/units'
 import {
   addSet,
+  autoscrollSpeed,
   completeSet,
   countDoneSets,
   countUntickedWithValues,
+  dragIndex,
   finalizeWorkout,
   formatPRValue,
   formatPrevious,
   formatVolume,
   fromLocalInputValue,
+  groupPRsByExercise,
+  insertEntryAt,
+  insertSetAt,
   moveEntry,
+  moveEntryTo,
   newEntry,
+  nextUntickedSet,
+  orderWithDragged,
   parseDecimal,
   parseInteger,
   parseTime,
   patchSet,
   placeholderFor,
+  removeEntry,
+  removeSet,
   resolveRow,
   setBadge,
+  suggestionChip,
   summarizeWorkout,
   swapExercise,
   targetLine,
   toLocalInputValue,
   uncompleteSet,
   withNotes,
+  workoutProgress,
   workoutVolumeKg,
 } from './logic'
 
@@ -322,5 +335,153 @@ describe('formatting + parsing', () => {
     expect(toLocalInputValue(ms)).toBe('2026-11-03T18:05')
     expect(fromLocalInputValue('2026-11-03T18:05')).toBe(ms)
     expect(fromLocalInputValue('')).toBeNull()
+  })
+})
+
+describe('live progress', () => {
+  it('counts ticked and total sets across every exercise and set type', () => {
+    const w = workout([
+      entry(BENCH.id, [set({ type: 'warmup', done: true }), set({ done: true }), set()]),
+      entry(PULLUP.id, [set({ done: true }), set()]),
+    ])
+    expect(workoutProgress(w)).toEqual({ done: 3, total: 5 })
+    expect(workoutProgress(workout([]))).toEqual({ done: 0, total: 0 })
+  })
+
+  it('finds the next unticked set in the same exercise, then the next exercise', () => {
+    const w = workout([
+      entry(BENCH.id, [set({ done: true }), set(), set({ done: true })], 'a'),
+      entry(PLANK.id, [set({ done: true }), set()], 'b'),
+      entry(PULLUP.id, [set()], 'c'),
+    ])
+    expect(nextUntickedSet(w, 'a', w.exercises[0].sets[0].id)).toEqual({ entryId: 'a', setId: w.exercises[0].sets[1].id })
+    // No unticked set after the last bench set → next exercise's first unticked set.
+    expect(nextUntickedSet(w, 'a', w.exercises[0].sets[2].id)).toEqual({ entryId: 'b', setId: w.exercises[1].sets[1].id })
+    expect(nextUntickedSet(w, 'c', w.exercises[2].sets[0].id)).toBeUndefined()
+    expect(nextUntickedSet(w, 'missing', 'nope')).toBeUndefined()
+    expect(nextUntickedSet(w, 'a', 'nope')).toBeUndefined()
+  })
+})
+
+describe('suggestion chip', () => {
+  const prev = set({ weightKg: 60, reps: 8, seconds: 55 })
+  const chip = (k: Suggestion['kind'], sets: Suggestion['sets'], previous = prev, step = 2.5) =>
+    suggestionChip({ kind: k, sets, reason: '' }, { unit: 'kg', step, previous })
+
+  it('derives rep, weight and time deltas from the suggested sets', () => {
+    expect(chip('add_reps', [{ weightKg: 60, reps: 9 }])).toEqual({ label: '↑ +1 rep', tone: 'up' })
+    expect(chip('add_reps', [{ weightKg: 60, reps: 10 }])).toEqual({ label: '↑ +2 reps', tone: 'up' })
+    expect(chip('add_weight', [{ weightKg: 62.5, reps: 5 }])).toEqual({ label: '↑ +2.5 kg', tone: 'up' })
+    expect(chip('add_time', [{ seconds: 60 }])).toEqual({ label: '↑ +5 s', tone: 'up' })
+  })
+
+  it('handles bodyweight added load and assistance', () => {
+    expect(chip('add_load', [{ reps: 6 }], set({ reps: 6 }))).toEqual({ label: '↑ +2.5 kg', tone: 'up' })
+    expect(chip('add_load', [{ weightKg: 5, reps: 6 }], set({ reps: 6 }))).toEqual({ label: '↑ +5 kg', tone: 'up' })
+    expect(chip('add_load', [{ weightKg: -5, reps: 6 }], set({ weightKg: -10, reps: 6 }))).toEqual({ label: '↑ +5 kg', tone: 'up' })
+    expect(chip('add_load', [{ reps: 8 }], set({ weightKg: -5, reps: 8 }))).toEqual({ label: '↑ BW', tone: 'up' })
+  })
+
+  it('falls back to the step and covers deload, layoff and repeat', () => {
+    expect(chip('add_weight', [{ reps: 5 }])).toEqual({ label: '↑ +2.5 kg', tone: 'up' })
+    expect(chip('add_weight', [{ reps: 5 }], undefined, 0)).toEqual({ label: '↑ Load', tone: 'up' })
+    expect(chip('deload', [{ weightKg: 55, reps: 5 }])).toEqual({ label: '↓ Deload', tone: 'down' })
+    expect(chip('layoff', [{ weightKg: 55, reps: 8 }])).toEqual({ label: '↓ Back off', tone: 'down' })
+    expect(chip('repeat', [{ weightKg: 60, reps: 8 }])).toEqual({ label: '= Repeat', tone: 'same' })
+  })
+
+  it('formats deltas in the user unit', () => {
+    const lb = suggestionChip({ kind: 'add_weight', sets: [{ weightKg: unitToKg(140, 'lb') }], reason: '' }, {
+      unit: 'lb',
+      step: 5,
+      previous: { id: 'p', type: 'working', done: true, weightKg: unitToKg(135, 'lb') },
+    })
+    expect(lb.label).toBe('↑ +5 lb')
+  })
+})
+
+describe('drag reorder', () => {
+  const a = entry(BENCH.id, [], 'a')
+  const b = entry(PULLUP.id, [], 'b')
+  const c = entry(PLANK.id, [], 'c')
+  const w = workout([a, b, c])
+
+  it('moves an entry to a final index and clamps', () => {
+    expect(moveEntryTo(w, 'a', 2).exercises.map((e) => e.id)).toEqual(['b', 'c', 'a'])
+    expect(moveEntryTo(w, 'c', 0).exercises.map((e) => e.id)).toEqual(['c', 'a', 'b'])
+    expect(moveEntryTo(w, 'b', 1)).toBe(w)
+    expect(moveEntryTo(w, 'b', 99).exercises.map((e) => e.id)).toEqual(['a', 'c', 'b'])
+    expect(moveEntryTo(w, 'nope', 0)).toBe(w)
+  })
+
+  it('renders a live order with the dragged item inserted at the target', () => {
+    expect(orderWithDragged([a, b, c], 'a', 2).map((e) => e.id)).toEqual(['b', 'c', 'a'])
+    expect(orderWithDragged([a, b, c], 'c', 0).map((e) => e.id)).toEqual(['c', 'a', 'b'])
+    expect(orderWithDragged([a, b, c], 'nope', 0)).toEqual([a, b, c])
+    expect(orderWithDragged([a, b, c], 'b', 99).map((e) => e.id)).toEqual(['a', 'c', 'b'])
+  })
+
+  it('derives the insertion index from card midpoints', () => {
+    const rects = [
+      { top: 0, height: 100 },
+      { top: 110, height: 100 },
+      { top: 220, height: 100 },
+    ]
+    expect(dragIndex(rects, 10)).toBe(0)
+    expect(dragIndex(rects, 60)).toBe(1)
+    expect(dragIndex(rects, 170)).toBe(2)
+    expect(dragIndex(rects, 999)).toBe(3)
+    expect(dragIndex([], 100)).toBe(0)
+  })
+
+  it('autoscrolls only near the top and bottom edges', () => {
+    expect(autoscrollSpeed(600, 800)).toBe(0)
+    expect(autoscrollSpeed(0, 800)).toBe(-16)
+    expect(autoscrollSpeed(48, 800)).toBe(-8)
+    expect(autoscrollSpeed(96, 800)).toBe(0)
+    expect(autoscrollSpeed(752, 800)).toBe(8)
+    expect(autoscrollSpeed(800, 800)).toBe(16)
+  })
+})
+
+describe('undo', () => {
+  it('puts a deleted set back exactly where it was', () => {
+    const logged = set({ weightKg: 62.5, reps: 8, rpe: 9, done: true, completedAt: 42 })
+    const w = workout([entry(BENCH.id, [set({ done: true }), logged, set()], 'a')])
+    const removed = removeSet(w, 'a', logged.id)
+    expect(removed.exercises[0].sets).toHaveLength(2)
+    const restored = insertSetAt(removed, 'a', 1, logged)
+    expect(restored.exercises[0].sets).toEqual(w.exercises[0].sets)
+    expect(insertSetAt(removed, 'a', 99, logged).exercises[0].sets[2]).toBe(logged)
+    expect(insertSetAt(removed, 'missing', 0, logged)).toEqual(removed)
+  })
+
+  it('puts a removed exercise back at its old position', () => {
+    const w = workout([
+      entry(BENCH.id, [set({ done: true })], 'a'),
+      entry(PULLUP.id, [set({ done: true })], 'b'),
+      entry(PLANK.id, [set()], 'c'),
+    ])
+    const removed = removeEntry(w, 'b')
+    expect(removed.exercises.map((e) => e.id)).toEqual(['a', 'c'])
+    expect(insertEntryAt(removed, 1, w.exercises[1])).toEqual(w)
+    expect(insertEntryAt(removed, 99, w.exercises[1]).exercises.map((e) => e.id)).toEqual(['a', 'c', 'b'])
+  })
+})
+
+describe('summary PR grouping', () => {
+  it('groups PRs by exercise, preserving detection order', () => {
+    const pr = (exerciseId: string, kind: PRKind): PersonalRecord => ({
+      exerciseId,
+      kind,
+      value: 1,
+      workoutId: 'w',
+      date: 0,
+    })
+    expect(groupPRsByExercise([pr('bench', 'weight'), pr('squat', 'e1rm'), pr('bench', 'e1rm')])).toEqual([
+      { exerciseId: 'bench', prs: [pr('bench', 'weight'), pr('bench', 'e1rm')] },
+      { exerciseId: 'squat', prs: [pr('squat', 'e1rm')] },
+    ])
+    expect(groupPRsByExercise([])).toEqual([])
   })
 })
