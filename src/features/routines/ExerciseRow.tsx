@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type ReactNode } from 'react'
+import { useState, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { TextInput } from '../../components/ui'
 import { store } from '../../data/hooks'
 import type { Exercise, ExerciseKind, ExerciseMeta, RoutineExercise, Settings } from '../../domain/types'
@@ -27,33 +27,46 @@ interface RowProps {
   meta: ExerciseMeta | undefined
   expanded: boolean
   onToggle: () => void
+  /** Starts pointer drag-to-reorder from this row's handle. */
+  onDragStart: (event: ReactPointerEvent<HTMLElement>) => void
   /** The row was added after the day card mounted. */
   animateIn?: boolean
   dispatch: Dispatch<RoutineAction>
 }
 
 export function ExerciseRow(props: RowProps) {
-  const { rx, exercise, expanded, onToggle, animateIn } = props
+  const { rx, exercise, expanded, onToggle, onDragStart, animateIn } = props
   const kind: ExerciseKind = exercise?.kind ?? 'weight_reps'
   const panelId = `rx-panel-${rx.id}`
   return (
-    <li className={`py-1 ${animateIn ? 'animate-rise' : ''}`}>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={onToggle}
-        className="flex min-h-12 w-full items-center gap-2 rounded-lg px-1 text-left active:bg-surface-2"
-      >
-        <span className="min-w-0 flex-1">
-          <span className={`block truncate ${exercise ? '' : 'text-muted italic'}`}>{exercise?.name ?? 'Unknown exercise'}</span>
-          <span className="block truncate text-xs text-muted">
-            {prescriptionLabel(rx, kind)}
-            {rx.notes ? ` · ${rx.notes}` : ''}
+    <li className={`py-1 ${animateIn ? 'animate-rise' : ''}`} data-reorder-item>
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          aria-label={`Reorder ${exercise?.name ?? 'exercise'}`}
+          title="Drag to reorder"
+          onPointerDown={onDragStart}
+          className="flex h-12 w-10 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-lg text-muted active:bg-surface-2"
+        >
+          <Icon name="drag" size={18} />
+        </button>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          onClick={onToggle}
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left active:bg-surface-2"
+        >
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate ${exercise ? '' : 'text-muted italic'}`}>{exercise?.name ?? 'Unknown exercise'}</span>
+            <span className="block truncate text-xs text-muted">
+              {prescriptionLabel(rx, kind)}
+              {rx.notes ? ` · ${rx.notes}` : ''}
+            </span>
           </span>
-        </span>
-        <span className="text-muted"><Icon name="down" className={`transition-transform ${expanded ? 'rotate-180' : ''}`} /></span>
-      </button>
+          <span className="text-muted"><Icon name="down" className={`transition-transform ${expanded ? 'rotate-180' : ''}`} /></span>
+        </button>
+      </div>
       {expanded && <RowPanel {...props} kind={kind} panelId={panelId} />}
     </li>
   )

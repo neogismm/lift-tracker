@@ -6,7 +6,10 @@ import { newId } from '../../domain/ids'
 import type { Routine, RoutineDay } from '../../domain/types'
 import { Badge, ConfirmSheet, Icon } from './bits'
 import { DayCard } from './DayCard'
+import { DragGhost } from './DragGhost'
 import { newRoutineExercise, nextDayName, routineReducer, sanitizeRoutine } from './routineModel'
+import { reorderSlots } from './reorder'
+import { usePointerReorder } from './usePointerReorder'
 import { useAutosave, type SaveStatus } from './useAutosave'
 
 const saveRoutine = (r: Routine) => store.saveRoutine(sanitizeRoutine(r))
@@ -24,6 +27,14 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
   const isActive = settings.activeRoutineId === routine.id
   // Days that existed when the editor opened must not animate in (the screen already fades in).
   const [initialDayIds] = useState(() => new Set(initial.days.map((d) => d.id)))
+  const dayReorder = usePointerReorder(routine.days.length, (from, to) => {
+    const day = routine.days[from]
+    if (day) dispatch({ type: 'moveDay', dayId: day.id, delta: to - from })
+  })
+  const daySlots = dayReorder.drag
+    ? reorderSlots(routine.days.length, dayReorder.drag.itemIndex, dayReorder.drag.targetIndex)
+    : null
+  const draggedDay = dayReorder.drag ? routine.days[dayReorder.drag.itemIndex] : undefined
 
   const closePicker = useCallback(() => setPickerDayId(null), [])
   const toggleRow = useCallback((rowId: string) => setExpandedRow((cur) => (cur === rowId ? null : rowId)), [])
@@ -37,6 +48,28 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
   function deleteDay(day: RoutineDay) {
     if (day.exercises.length === 0) dispatch({ type: 'removeDay', dayId: day.id })
     else setDayToDelete(day)
+  }
+
+  function renderDay(i: number) {
+    const day = routine.days[i]
+    return (
+      <DayCard
+        key={day.id}
+        day={day}
+        index={i}
+        count={routine.days.length}
+        settings={settings}
+        exercisesById={byId}
+        exerciseMeta={exerciseMeta}
+        expandedRow={expandedRow}
+        onToggleRow={toggleRow}
+        onAddExercise={() => setPickerDayId(day.id)}
+        onDelete={() => deleteDay(day)}
+        onDragStart={(event) => dayReorder.beginDrag(event, i)}
+        animateIn={!initialDayIds.has(day.id)}
+        dispatch={dispatch}
+      />
+    )
   }
 
   return (
@@ -68,23 +101,22 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
           </div>
         </div>
 
-        {routine.days.map((day, i) => (
-          <DayCard
-            key={day.id}
-            day={day}
-            index={i}
-            count={routine.days.length}
-            settings={settings}
-            exercisesById={byId}
-            exerciseMeta={exerciseMeta}
-            expandedRow={expandedRow}
-            onToggleRow={toggleRow}
-            onAddExercise={() => setPickerDayId(day.id)}
-            onDelete={() => deleteDay(day)}
-            animateIn={!initialDayIds.has(day.id)}
-            dispatch={dispatch}
-          />
-        ))}
+        <div ref={dayReorder.setContainer} className="flex flex-col gap-3">
+          {daySlots
+            ? daySlots.map((slot) =>
+                slot.kind === 'gap' ? (
+                  <div
+                    key="gap"
+                    aria-hidden
+                    className="rounded-xl border border-dashed border-accent/50 bg-accent/5"
+                    style={{ height: dayReorder.drag?.height }}
+                  />
+                ) : (
+                  renderDay(slot.index)
+                ),
+              )
+            : routine.days.map((_, i) => renderDay(i))}
+        </div>
 
         {routine.days.length === 0 && <p className="py-6 text-center text-sm text-muted">No days yet. Add one to start building.</p>}
 
@@ -96,6 +128,15 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
           <Icon name="plus" /> Add day
         </Button>
       </Page>
+
+      {draggedDay && dayReorder.drag && (
+        <DragGhost drag={dayReorder.drag}>
+          <div className="truncate text-sm font-semibold">{draggedDay.name.trim() || `Day ${dayReorder.drag.itemIndex + 1}`}</div>
+          <div className="text-xs text-muted">
+            {draggedDay.exercises.length} {draggedDay.exercises.length === 1 ? 'exercise' : 'exercises'}
+          </div>
+        </DragGhost>
+      )}
 
       <ExercisePicker
         open={pickerDayId != null}

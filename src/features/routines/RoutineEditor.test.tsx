@@ -75,7 +75,7 @@ describe('routine screens', () => {
     expect(saved()[0].days[0].exercises[1]).toMatchObject({ exerciseId: 'lib:Plank', targetSeconds: 60 })
 
     // Invalid rep range is not saved; fixing it is.
-    fireEvent.click(within(push).getByRole('button', { name: /Bench Press/ }))
+    fireEvent.click(within(push).getByRole('button', { name: /^Bench Press \(Barbell\)/ }))
     fireEvent.change(screen.getByLabelText('Min reps'), { target: { value: '12' } })
     expect(screen.getByText('Min reps must be ≤ max reps')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Max reps'), { target: { value: '15' } })
