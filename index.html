@@ -10,6 +10,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Lift Tracker</title>
+    <script>
+      // Google sign-in must run on the auth domain's own origin (iOS home-screen apps block the
+      // cross-site storage it needs otherwise), so Firebase Hosting's other domain forwards there.
+      ;(function () {
+        var d = '%VITE_FIREBASE_AUTH_DOMAIN%'
+        var h = location.hostname
+        if (d.indexOf('%') < 0 && /\.(web\.app|firebaseapp\.com)$/.test(h) && h !== d)
+          location.replace('https://' + d + location.pathname + location.search + location.hash)
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

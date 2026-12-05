@@ -24,7 +24,7 @@ May add `"deploy"` to package.json scripts (one line). May add a test file `src/
 4. `useAuth()` real implementation (contract in `src/auth/useAuth.ts`).
 5. `firestore.rules`: `users/{uid}/**` readable/writable only if `request.auth.uid == uid` **and** `request.auth.token.email == 'owner@example.com'` (and `email_verified`). Everything else denied.
 6. `firebase.json`: hosting from `dist`, SPA rewrite to `/index.html`, `Cache-Control: no-cache` for `/sw.js`, `/index.html`, `/manifest.webmanifest`; long cache for `/assets/**`. `npm run deploy` = build + `firebase deploy --only hosting,firestore:rules`.
-7. `.firebaserc` default project `lift-tracker-cdab0`. Deploy hosting + rules, then switch `VITE_FIREBASE_AUTH_DOMAIN` in `.env.local` (and `.env.example` comment) to `lift-tracker-cdab0.web.app` so redirect sign-in works in Safari/iOS; verify `https://lift-tracker-cdab0.web.app/__/auth/handler` responds. Note: local dev on `localhost` still works with popup sign-in.
+7. `.firebaserc` default project `lift-tracker-cdab0`. Deploy hosting + rules, (Resolved at integration: the app's canonical URL is `lift-tracker-cdab0.firebaseapp.com`, the auth domain; `web.app` forwards there, so no OAuth redirect URI change is needed.) Note: local dev on `localhost` still works with popup sign-in.
 8. Until T1 is merged, the main checkout's dev server crashes when `.env.local` is present (stub throws) — that's expected; your branch fixes it.
 
 ## Acceptance
