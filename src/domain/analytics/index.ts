@@ -90,3 +90,15 @@ export function exerciseTrend(workouts: Workout[], exercise: Exercise): Exercise
 export function exerciseRecords(workouts: Workout[], exercise: Exercise): PersonalRecord[] {
   return currentRecords(workouts, exercise)
 }
+
+export {
+  DEFAULT_WEEKLY_SET_TARGET,
+  TRACKED_GROUPS,
+  groupWeights,
+  regularsNotDoneThisWeek,
+  usualExercises,
+  weeklyCoverage,
+  type CoverageStatus,
+  type GroupCoverage,
+  type UsualExercise,
+} from './coverage'
