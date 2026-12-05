@@ -1,11 +1,12 @@
 import { lazy, Suspense, useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { EmptyState, Page, PageHeader, Spinner } from '../components/ui'
-import { useExercise, useSettings, useWorkouts } from '../data/hooks'
+import { useData, useExercise, useSettings, useWorkouts } from '../data/hooks'
 import { exerciseRecords, exerciseTrend } from '../domain/analytics'
 import type { Exercise } from '../domain/types'
 import { ExerciseInfo } from '../features/exercise-detail/ExerciseInfo'
 import { ExerciseSettingsCard } from '../features/exercise-detail/ExerciseSettingsCard'
+import { GoalCard } from '../features/exercise-detail/GoalCard'
 import { RecordsCard } from '../features/exercise-detail/RecordsCard'
 import { SessionList } from '../features/exercise-detail/SessionList'
 import { paths } from '../paths'
@@ -38,16 +39,19 @@ export default function ExerciseDetail() {
 function ExerciseDetailView({ exercise }: { exercise: Exercise }) {
   const workouts = useWorkouts()
   const { unit } = useSettings()
+  const meta = useData().exerciseMeta[exercise.id]
   const trend = useMemo(() => exerciseTrend(workouts, exercise), [workouts, exercise])
   const records = useMemo(() => exerciseRecords(workouts, exercise), [workouts, exercise])
+  const goal = exercise.kind === 'weight_reps' ? meta?.goal : undefined
 
   return (
     <>
       <PageHeader title={exercise.name} back />
       <Page className="space-y-5">
         <ExerciseInfo exercise={exercise} />
+        {exercise.kind === 'weight_reps' && <GoalCard exercise={exercise} workouts={workouts} unit={unit} goal={goal} />}
         <Suspense fallback={<Spinner />}>
-          <ExerciseCharts exercise={exercise} unit={unit} points={trend} />
+          <ExerciseCharts exercise={exercise} unit={unit} points={trend} goal={goal} />
         </Suspense>
         <RecordsCard records={records} workouts={workouts} unit={unit} kind={exercise.kind} />
         <SessionList exercise={exercise} workouts={workouts} unit={unit} />
