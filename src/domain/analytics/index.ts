@@ -8,6 +8,29 @@ import { trendPoints } from './trend'
 
 export { detectAllPRs, PR_KIND_ORDER } from './records'
 export { workoutSummary, type WorkoutSummary } from './summary'
+export {
+  MUSCLE_GROUPS,
+  PROGRESS_RANGES,
+  muscleGroupKey,
+  muscleGroupSets,
+  prExerciseCount,
+  rangeWeekStarts,
+  rangeWeeks,
+  recentPRs,
+  topLifts,
+  weeklyVolume,
+  weeklyWorkoutCounts,
+  workoutsInRange,
+  type MuscleGroup,
+  type MuscleGroupKey,
+  type MuscleGroupStats,
+  type ProgressRange,
+  type RecentPR,
+  type TopLift,
+  type TopLiftPoint,
+  type WeekCount,
+  type WeekVolume,
+} from './progress'
 
 export type PRKind =
   | 'weight' // heaviest working-set weight (weight_reps)

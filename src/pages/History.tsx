@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Button, Card, EmptyState, Page, PageHeader } from '../components/ui'
 import { useExercises, useSettings, useWorkouts } from '../data/hooks'
-import { detectAllPRs } from '../domain/analytics'
+import { detectAllPRs, prExerciseCount } from '../domain/analytics'
 import type { Workout } from '../domain/types'
 import { HistoryRow } from '../features/history/HistoryRow'
 import { formatMonth } from '../features/history/format'
@@ -60,7 +60,7 @@ export default function History() {
             <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-surface">
               {g.workouts.map((w) => (
                 <li key={w.id}>
-                  <HistoryRow workout={w} exercisesById={byId} unit={unit} prCount={prs.get(w.id)?.length ?? 0} />
+                  <HistoryRow workout={w} exercisesById={byId} unit={unit} prCount={prExerciseCount(prs.get(w.id) ?? [])} />
                 </li>
               ))}
             </ul>
