@@ -26,6 +26,9 @@ export function FilterBar({
   // Chips that are already expanded when the screen opens are part of the page fade; only
   // fade the panel when the user opens it afterwards (avoids animating the same content twice).
   const [userToggled, setUserToggled] = useState(false)
+  // Muscles selected on open (e.g. a pre-filtered picker) lead the row so they're visible; the
+  // order is fixed at mount so chips don't jump while toggling.
+  const [muscleOrder] = useState(() => [...value.muscles, ...MUSCLES.filter((m) => !value.muscles.includes(m))])
 
   return (
     <div className="flex flex-col gap-2">
@@ -76,7 +79,7 @@ export function FilterBar({
       {expanded && (
         <div className={`flex flex-col gap-2 ${userToggled ? 'animate-fade-in' : ''}`}>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:[mask-image:none]" role="group" aria-label="Muscles">
-            {MUSCLES.map((m: Muscle) => (
+            {muscleOrder.map((m: Muscle) => (
               <Chip key={m} selected={value.muscles.includes(m)} onClick={() => onChange({ ...value, muscles: toggle(value.muscles, m) })}>
                 {muscleLabel(m)}
               </Chip>

@@ -4,6 +4,7 @@ import { Button, Card, Page, PageHeader } from '../components/ui'
 import { store, useActiveWorkout, useRoutines, useSettings, useWorkouts } from '../data/hooks'
 import { nextRoutineDay } from '../domain/rotation'
 import type { Routine, RoutineDay, Workout } from '../domain/types'
+import { CoverageCard } from '../features/today/CoverageCard'
 import { DayPickerSheet } from '../features/today/DayPickerSheet'
 import { DiscardSheet } from '../features/today/DiscardSheet'
 import { RecentWorkouts } from '../features/today/RecentWorkouts'
@@ -80,6 +81,8 @@ export default function Home() {
       <Page className="flex flex-col gap-4">
         <WeeklyCard workouts={workouts} now={now} target={weeklyTarget} onOpen={() => setTargetOpen(true)} />
 
+        <CoverageCard />
+
         {routine ? (
           <RoutineCard
             routine={routine}
@@ -94,9 +97,9 @@ export default function Home() {
           />
         ) : (
           <Card className="flex flex-col items-center gap-3 px-6 py-8 text-center">
-            <div className="text-lg font-semibold">Set up your first routine</div>
+            <div className="text-lg font-semibold">Train what you need</div>
             <p className="text-sm text-muted">
-              A routine is a few days you rotate through — like Push, Pull, Legs. Today will always show the next one, ready to start in one tap.
+              Start a workout and pick from the muscles you haven’t hit this week. Prefer a fixed split? Set up a routine instead.
             </p>
             {active && (
               <div className="mt-2 flex w-full max-w-xs flex-col gap-2">
@@ -113,15 +116,15 @@ export default function Home() {
               </div>
             )}
             <div className={`${active ? '' : 'mt-2'} flex w-full max-w-xs flex-col gap-2`}>
-              <Button variant={active ? 'secondary' : 'primary'} size="lg" onClick={() => navigate(paths.routine('new'))}>
-                Create a routine
+              <Button variant={active ? 'secondary' : 'primary'} size="lg" onClick={startEmpty}>
+                Start workout
               </Button>
               <button
                 type="button"
-                onClick={startEmpty}
+                onClick={() => navigate(paths.routine('new'))}
                 className="min-h-11 w-full rounded-lg text-sm text-muted transition-colors active:text-text"
               >
-                Start empty workout
+                Create a routine
               </button>
             </div>
           </Card>

@@ -13,13 +13,15 @@ export interface ExercisePickerProps {
   onClose: () => void
   onSelect: (exerciseId: string) => void
   title?: string
+  /** Filters applied when the picker opens (e.g. one muscle group's muscles). Omitted = none. */
+  initialFilter?: Partial<ExerciseFilter>
 }
 
 export function ExercisePicker(props: ExercisePickerProps) {
   return <PickerSheet {...props} />
 }
 
-function PickerSheet({ open, onClose, onSelect, title = 'Add exercise' }: ExercisePickerProps) {
+function PickerSheet({ open, onClose, onSelect, title = 'Add exercise', initialFilter }: ExercisePickerProps) {
   const [creating, setCreating] = useState<{ name: string } | null>(null)
   // The body is unmounted while closed (after the sheet's exit animation), so every open starts fresh
   // (empty search, browse mode).
@@ -39,7 +41,7 @@ function PickerSheet({ open, onClose, onSelect, title = 'Add exercise' }: Exerci
         (creating ? (
           <CustomExerciseForm initialName={creating.name} onCancel={() => setCreating(null)} onSaved={(e) => pick(e.id)} />
         ) : (
-          <PickerBody onPick={pick} onCreate={(name) => setCreating({ name })} />
+          <PickerBody initialFilter={initialFilter} onPick={pick} onCreate={(name) => setCreating({ name })} />
         ))}
     </Sheet>
   )
@@ -56,10 +58,19 @@ function CreateRow({ label, onClick }: { label: string; onClick: () => void }) {
   )
 }
 
-function PickerBody({ onPick, onCreate }: { onPick: (id: string) => void; onCreate: (name: string) => void }) {
+function PickerBody({
+  onPick,
+  onCreate,
+  initialFilter,
+}: {
+  onPick: (id: string) => void
+  onCreate: (name: string) => void
+  initialFilter?: Partial<ExerciseFilter>
+}) {
   const { all, byId } = useExercises()
   const workouts = useWorkouts()
-  const [filter, setFilter] = useState<ExerciseFilter>(EMPTY_FILTER)
+  // The body mounts fresh on every open, so the initial filter is read once.
+  const [filter, setFilter] = useState<ExerciseFilter>(() => ({ ...EMPTY_FILTER, ...initialFilter }))
   const deferred = useDeferredValue(filter)
 
   const index = useMemo(() => buildSearchIndex(all), [all])

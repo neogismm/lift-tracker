@@ -38,7 +38,7 @@ describe('Today', () => {
     it('shows Push as the next day and starts it with routine targets', async () => {
       await renderAt('/')
       const start = screen.getByRole('button', { name: 'Start Push' })
-      expect(screen.getByText('This week')).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
       expect(screen.getByText('Recent')).toBeTruthy()
 
       await act(async () => fireEvent.click(start))
@@ -114,7 +114,7 @@ describe('Today', () => {
       await store.replaceAll(data)
       await renderAt('/')
 
-      expect(screen.getByText('This week')).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
       expect(screen.getByRole('button', { name: /of 3 workouts/ })).toBeTruthy()
 
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /This week: / })))
@@ -147,14 +147,14 @@ describe('Today', () => {
 
     it('shows the empty state with create-routine and empty-workout actions', async () => {
       await renderAt('/')
-      expect(screen.getByText('Set up your first routine')).toBeTruthy()
+      expect(screen.getByText('Train what you need')).toBeTruthy()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create a routine' })))
       expect(pathname()).toBe('/routines/new')
     })
 
     it('starts an empty workout', async () => {
       await renderAt('/')
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start empty workout' })))
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start workout' })))
       const w = activeWorkout()!
       expect(w.exercises).toEqual([])
       expect(w.routineId).toBeUndefined()

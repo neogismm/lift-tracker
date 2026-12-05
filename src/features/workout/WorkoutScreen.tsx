@@ -3,12 +3,19 @@ import { Link, useNavigate } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
 import { Button, Card, EmptyState, Page, PageHeader, Sheet } from '../../components/ui'
 import { store, useData, useExercises } from '../../data/hooks'
-import { detectPRs, type PersonalRecord } from '../../domain/analytics'
+import {
+  MUSCLE_GROUPS,
+  detectPRs,
+  weeklyCoverage,
+  type MuscleGroupKey,
+  type PersonalRecord,
+} from '../../domain/analytics'
 import { getExerciseSessions } from '../../domain/history'
 import { suggestNext, type SuggestInput, type Suggestion } from '../../domain/progression'
 import type { Exercise, Workout } from '../../domain/types'
 import { formatDuration, stepFor } from '../../domain/units'
 import { paths } from '../../paths'
+import type { ExerciseFilter } from '../exercises/search'
 import { ChoiceDialog, NotesSheet, type DialogSpec } from './dialogs'
 import { DotsIcon, ExerciseCard, GripIcon, MenuList, type EntryContext, type WorkoutApi } from './ExerciseCard'
 import { ValueField } from './fields'
@@ -37,6 +44,8 @@ import {
   workoutVolumeKg,
   type SetValues,
 } from './logic'
+import { groupSuggestions, withLiveWorkout } from './coverage'
+import { GroupSuggestSheet, StillToHit } from './StillToHit'
 import { WorkoutSummary } from './Summary'
 import { UndoToast } from './UndoToast'
 import { useExerciseDrag } from './useExerciseDrag'
@@ -68,7 +77,7 @@ function safeDetectPRs(...args: Parameters<typeof detectPRs>): PersonalRecord[] 
   }
 }
 
-type PickerState = { mode: 'add' } | { mode: 'swap'; entryId: string } | null
+type PickerState = { mode: 'add'; filter?: Partial<ExerciseFilter> } | { mode: 'swap'; entryId: string } | null
 
 /** `/workout/:id` — live logger (no endedAt) and editor for finished workouts. */
 export function WorkoutScreen({ id }: { id: string }) {
@@ -84,6 +93,7 @@ export function WorkoutScreen({ id }: { id: string }) {
   const [summary, setSummary] = useState<{ workout: Workout; prs: PersonalRecord[] } | null>(null)
   const [dialog, setDialog] = useState<DialogSpec | null>(null)
   const [picker, setPicker] = useState<PickerState>(null)
+  const [suggestKey, setSuggestKey] = useState<MuscleGroupKey | null>(null)
   const [notesFor, setNotesFor] = useState<string | null>(null) // 'workout' or an entry id
   const [menuOpen, setMenuOpen] = useState(false)
   const undo = useUndoNotice()
@@ -118,6 +128,30 @@ export function WorkoutScreen({ id }: { id: string }) {
     }
     return map
   }, [workout, workouts, exerciseFor, exerciseMeta, settings])
+
+  // "Still to hit this week" works off a stable clock (the week only rolls over at midnight) and the
+  // live draft, so chips update as sets are ticked rather than waiting for the save debounce.
+  const [coverageNow] = useState(() => Date.now())
+  const coverageWorkouts = useMemo(
+    () => (workout ? withLiveWorkout(workouts, workout) : workouts),
+    [workouts, workout],
+  )
+  const coverage = useMemo(
+    () => weeklyCoverage(coverageWorkouts, byId, coverageNow),
+    [coverageWorkouts, byId, coverageNow],
+  )
+  const suggestGroup = suggestKey ? (coverage.find((g) => g.key === suggestKey) ?? null) : null
+  const suggestUsualAll = useMemo(
+    () => (suggestGroup ? groupSuggestions(coverageWorkouts, byId, coverageNow, suggestGroup.key) : []),
+    [suggestGroup, coverageWorkouts, byId, coverageNow],
+  )
+  const suggestUsual = useMemo(
+    () =>
+      suggestUsualAll.filter(
+        (u) => !workout?.exercises.some((e) => e.exerciseId === u.exerciseId),
+      ),
+    [suggestUsualAll, workout],
+  )
 
   const placeholderOf = useCallback(
     (w: Workout) => (entryId: string, setId: string): SetValues => {
@@ -241,6 +275,12 @@ export function WorkoutScreen({ id }: { id: string }) {
     undo.show(`${name} removed`, () => draft.update((w) => insertEntryAt(w, index, entry), { immediate: true }))
   }
 
+  /** The one "add exercise" path: picker, suggestion row and browse all land here. */
+  const addExercise = (exerciseId: string) => {
+    const to = exerciseFor(exerciseId)
+    draft.update((w) => ({ ...w, exercises: [...w.exercises, newEntry(to, settings)] }), { immediate: true })
+  }
+
   const notesEntry = notesFor && notesFor !== 'workout' ? workout.exercises.find((e) => e.id === notesFor) : undefined
 
   const progress = workoutProgress(workout)
@@ -331,7 +371,7 @@ export function WorkoutScreen({ id }: { id: string }) {
           </button>
         )}
 
-        {workout.exercises.length === 0 && (
+        {workout.exercises.length === 0 && !live && (
           <EmptyState title="No exercises yet">Add your first exercise to start logging.</EmptyState>
         )}
 
@@ -372,6 +412,14 @@ export function WorkoutScreen({ id }: { id: string }) {
           })}
         </div>
 
+        {live && (
+          <StillToHit
+            coverage={coverage}
+            emptyWorkout={workout.exercises.length === 0}
+            onPick={(group) => setSuggestKey(group.key)}
+          />
+        )}
+
         <Button size="lg" className="w-full" onClick={() => setPicker({ mode: 'add' })}>
           + Add exercise
         </Button>
@@ -380,19 +428,38 @@ export function WorkoutScreen({ id }: { id: string }) {
       <ExercisePicker
         open={picker != null}
         title={picker?.mode === 'swap' ? 'Swap exercise' : 'Add exercise'}
+        initialFilter={picker?.mode === 'add' ? picker.filter : undefined}
         onClose={() => setPicker(null)}
         onSelect={(exerciseId) => {
-          const to = exerciseFor(exerciseId)
           if (picker?.mode === 'swap') {
             const entryId = picker.entryId
+            const to = exerciseFor(exerciseId)
             draft.update(
               (w) => mapEntry(w, entryId, (e) => swapExercise(e, kindOf(e.exerciseId), to)),
               { immediate: true },
             )
           } else {
-            draft.update((w) => ({ ...w, exercises: [...w.exercises, newEntry(to, settings)] }), { immediate: true })
+            addExercise(exerciseId)
           }
         }}
+      />
+
+      <GroupSuggestSheet
+        group={suggestGroup}
+        usual={suggestUsual}
+        hasHistory={suggestUsualAll.length > 0}
+        exercisesById={byId}
+        now={coverageNow}
+        onAdd={(exerciseId) => {
+          addExercise(exerciseId)
+          setSuggestKey(null)
+        }}
+        onBrowse={(group) => {
+          setSuggestKey(null)
+          const muscles = MUSCLE_GROUPS.find((g) => g.key === group.key)?.muscles ?? []
+          setPicker({ mode: 'add', filter: { muscles: [...muscles] } })
+        }}
+        onClose={() => setSuggestKey(null)}
       />
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title={workout.name || 'Workout'}>
