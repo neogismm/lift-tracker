@@ -9,6 +9,7 @@ const ICON_PATHS = {
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   more: 'M12 6h.01M12 12h.01M12 18h.01',
+  drag: 'M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01',
 }
 
 export function Icon({ name, size = 20, className = '' }: { name: keyof typeof ICON_PATHS; size?: number; className?: string }) {
