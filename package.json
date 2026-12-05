@@ -11,6 +11,9 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "db": "node scripts/db/cli.mjs",
+    "db:gen-library": "node scripts/db/gen-library-sql.mjs",
     "lint": "oxlint",
     "check": "tsc -b && oxlint && vitest run"
   },
@@ -34,6 +37,7 @@
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.0.1",
     "oxlint": "^1.94.0",
+    "postgres": "^4.2.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",

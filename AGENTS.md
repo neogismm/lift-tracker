@@ -18,6 +18,13 @@ Weights are stored in kg; convert at the UI edge with `src/domain/units.ts`. Bui
 Local dev: `npm run dev` with `VITE_STORE=local` (or no `.env.local`) uses localStorage with no login;
 open `/?demo` to load demo history (replaces local data).
 
+## Data
+Synced data lives in Supabase Postgres: six document tables (`user_id, id, data jsonb, updated_at,
+deleted, synced_at`) written through `apply_ops`/`pull_changes`, plus `allowed_users` (invite list)
+and the read-only `reporting` views for SQL. Query with Studio or `npm run db -- sql "…"`; database
+tests are `npm run test:db` (needs the local stack). See [docs/database.md](docs/database.md).
+Library SQL: `npm run db:gen-library`.
+
 ## Commit & deploy
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
 2. Commit on a branch (not `main`) with a clear message.
