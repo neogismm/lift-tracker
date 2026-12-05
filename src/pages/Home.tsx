@@ -4,6 +4,7 @@ import { Button, Card, Page, PageHeader } from '../components/ui'
 import { store, useActiveWorkout, useRoutines, useSettings, useWorkouts } from '../data/hooks'
 import { nextRoutineDay } from '../domain/rotation'
 import type { Routine, RoutineDay, Workout } from '../domain/types'
+import { CoverageCard } from '../features/today/CoverageCard'
 import { DayPickerSheet } from '../features/today/DayPickerSheet'
 import { DiscardSheet } from '../features/today/DiscardSheet'
 import { RecentWorkouts } from '../features/today/RecentWorkouts'
@@ -79,6 +80,8 @@ export default function Home() {
       />
       <Page className="flex flex-col gap-4">
         <WeeklyCard workouts={workouts} now={now} target={weeklyTarget} onOpen={() => setTargetOpen(true)} />
+
+        <CoverageCard />
 
         {routine ? (
           <RoutineCard
