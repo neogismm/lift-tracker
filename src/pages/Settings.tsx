@@ -7,7 +7,7 @@ import { BodyweightSection, DefaultsSection, StepsSection, UnitsSection } from '
 export default function Settings() {
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" back />
       <Page className="space-y-6">
         <UnitsSection />
         <DefaultsSection />

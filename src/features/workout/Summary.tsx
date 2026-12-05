@@ -3,6 +3,8 @@ import type { PersonalRecord } from '../../domain/analytics'
 import type { Exercise, Unit, Workout } from '../../domain/types'
 import { displayWeight, formatDuration } from '../../domain/units'
 import { formatSets } from '../exercise-detail/formatSets'
+import { RoutineSyncCard } from '../routine-sync/RoutineSyncCard'
+import { ShareWorkoutButton } from '../share/ShareWorkoutButton'
 import { PR_LABEL, formatPRValue, summarizeWorkout } from './logic'
 
 /** Small entrance stagger: 60 ms steps, capped so nothing waits long. */
@@ -91,7 +93,10 @@ export function WorkoutSummary({
         </div>
       )}
 
-      <div className="mt-auto pt-2">
+      <RoutineSyncCard workout={workout} />
+
+      <div className="mt-auto flex flex-col gap-2 pt-2">
+        <ShareWorkoutButton workout={workout} prs={prs} />
         <Button variant="primary" size="lg" className="w-full" onClick={onDone}>
           Done
         </Button>

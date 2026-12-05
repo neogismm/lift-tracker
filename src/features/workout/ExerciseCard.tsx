@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button, Card, Sheet } from '../../components/ui'
+import { useSettings } from '../../data/hooks'
 import type { ExerciseSession } from '../../domain/history'
 import type { ProgressionTarget, Suggestion } from '../../domain/progression'
 import type { Exercise, SetType, Unit, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
@@ -26,6 +27,7 @@ import {
 } from './logic'
 import { ROW_GRID, columnLabels } from './columns'
 import { SetRow } from './SetRow'
+import { PlateCalculatorSheet, buildWarmupSets, supportsPlates } from '../workout-tools'
 
 export interface EntryContext {
   exercise: Exercise
@@ -97,6 +99,32 @@ export function ExerciseCard({
     const res = completeSet(current, kind, placeholder, Date.now())
     api.update((w) => mapSet(w, entry.id, setId, () => res.set), { immediate: true })
     return res.missing
+  }
+
+  // Workout tools (plate calculator, warm-up generator) — implemented in features/workout-tools.
+  const settings = useSettings()
+  const [platesOpen, setPlatesOpen] = useState(false)
+  const firstWorking = rows.find((r) => r.set.type === 'working')
+  const workingWeightKg = firstWorking ? (firstWorking.set.weightKg ?? firstWorking.placeholder.weightKg) : undefined
+  const addWarmups = () => {
+    if (workingWeightKg == null || workingWeightKg <= 0) {
+      api.confirm({ title: 'No working weight yet', body: 'Enter the weight of your first working set, then add warm-ups.', actions: [] })
+      return
+    }
+    const warmups = buildWarmupSets({ exercise, workingWeightKg, settings, step })
+    if (warmups.length === 0) {
+      api.confirm({ title: 'No warm-ups needed', body: 'The working weight is too light for a warm-up ramp.', actions: [] })
+      return
+    }
+    // Keep warm-ups already done; replace the rest.
+    api.update(
+      (w) =>
+        mapEntry(w, entry.id, (e) => ({
+          ...e,
+          sets: [...e.sets.filter((s) => s.type === 'warmup' && s.done), ...warmups, ...e.sets.filter((s) => s.type !== 'warmup')],
+        })),
+      { immediate: true },
+    )
   }
 
   const copyPrevious = (setId: string, previous: WorkoutSet | undefined) => {
@@ -191,6 +219,8 @@ export function ExerciseCard({
         <MenuList
           items={[
             { label: 'Swap exercise', onClick: onSwap },
+            ...(kind === 'weight_reps' ? [{ label: 'Add warm-up sets', onClick: addWarmups }] : []),
+            ...(supportsPlates(exercise) ? [{ label: 'Plate calculator', onClick: () => setPlatesOpen(true) }] : []),
             { label: 'Move up', onClick: () => onMove(-1), disabled: isFirst },
             { label: 'Move down', onClick: () => onMove(1), disabled: isLast },
             { label: entry.notes ? 'Edit notes' : 'Add notes', onClick: onEditNotes },
@@ -199,6 +229,8 @@ export function ExerciseCard({
           onDone={() => setMenuOpen(false)}
         />
       </Sheet>
+
+      <PlateCalculatorSheet open={platesOpen} onClose={() => setPlatesOpen(false)} initialWeightKg={workingWeightKg} unit={unit} />
 
       {/* Set menu: type, RPE, delete */}
       <Sheet open={menuSet != null} onClose={() => setSetMenuId(null)} title={menuSet ? `Set ${menuBadge}` : ''}>

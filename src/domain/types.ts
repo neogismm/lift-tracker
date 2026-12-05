@@ -95,6 +95,23 @@ export interface ExerciseMeta {
   /** Weight step override per unit, e.g. { kg: 2, lb: 5 }. */
   step?: Partial<Record<Unit, number>>
   notes?: string
+  /** Strength goal for this exercise. */
+  goal?: ExerciseGoal
+  updatedAt: number
+}
+
+export interface ExerciseGoal {
+  weightKg: number
+  reps: number
+  createdAt: number
+}
+
+/** One bodyweight measurement per calendar day. */
+export interface BodyweightEntry {
+  id: string
+  /** Local calendar date, 'YYYY-MM-DD'. */
+  date: string
+  weightKg: number
   updatedAt: number
 }
 
@@ -108,7 +125,17 @@ export interface Settings {
   bodyweightKg?: number
   /** Routine shown on the Today screen. */
   activeRoutineId?: string
+  /** Target workouts per week (Today ring + weekly streak). Default DEFAULT_WEEKLY_TARGET. */
+  weeklyTarget?: number
+  /** Plate calculator: bar weight and available plates per unit (values in that unit, not kg). */
+  plateConfig?: PlateConfig
   updatedAt: number
+}
+
+export interface PlateConfig {
+  bar: Record<Unit, number>
+  /** Plate sizes you own, largest first; assume enough pairs of each. */
+  plates: Record<Unit, number[]>
 }
 
 // ---------- Routines (templates) ----------
@@ -204,4 +231,6 @@ export interface ExportData {
   workouts: Workout[]
   customExercises: Exercise[]
   exerciseMeta: ExerciseMeta[]
+  /** Optional so older export files still import. */
+  bodyweight?: BodyweightEntry[]
 }

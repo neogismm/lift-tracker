@@ -4,6 +4,7 @@ import ExerciseDetail from './pages/ExerciseDetail'
 import Exercises from './pages/Exercises'
 import History from './pages/History'
 import Home from './pages/Home'
+import Progress from './pages/Progress'
 import RoutineEdit from './pages/RoutineEdit'
 import Routines from './pages/Routines'
 import Settings from './pages/Settings'
@@ -17,6 +18,7 @@ const router = createBrowserRouter([
       { index: true, element: <Home /> },
       { path: 'workout/:id', element: <Workout /> },
       { path: 'history', element: <History /> },
+      { path: 'progress', element: <Progress /> },
       { path: 'routines', element: <Routines /> },
       { path: 'routines/:id', element: <RoutineEdit /> },
       { path: 'exercises', element: <Exercises /> },
