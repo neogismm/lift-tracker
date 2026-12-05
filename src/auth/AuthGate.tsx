@@ -1,11 +1,11 @@
 // When Firebase is in use, show a Google sign-in screen until signed in.
 import type { ReactNode } from 'react'
 import { Button, Spinner } from '../components/ui'
-import { usingFirebase } from '../data'
+import { usingCloud } from '../data'
 import { signInWithGoogle, signOutUser, useSession } from './session'
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  if (!usingFirebase) return <>{children}</>
+  if (!usingCloud) return <>{children}</>
   return <FirebaseGate>{children}</FirebaseGate>
 }
 
