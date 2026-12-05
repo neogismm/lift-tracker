@@ -10,7 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'Lift Tracker',
         short_name: 'Lifts',
@@ -19,8 +19,14 @@ export default defineConfig({
         background_color: '#09090b',
         display: 'standalone',
         start_url: '/',
-        // T8 adds PNG icons (192, 512, maskable) + apple-touch-icon.
-        icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+        // PNGs rendered from public/icon.svg with headless Chromium (T8). Maskable = full-bleed background,
+        // barbell scaled to 90% so it stays inside the 80% safe circle. favicon.* use a bolder variant.
+        icons: [
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
