@@ -93,7 +93,7 @@ describe('Today', () => {
       cleanup()
 
       await renderAt('/')
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discard' })))
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /Discard in-progress workout/ })))
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discard Push' })))
       expect(activeWorkout()).toBeTruthy()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tap again to discard 1 set' })))
@@ -106,6 +106,29 @@ describe('Today', () => {
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pick a different day' })))
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Legs/ })))
       expect(activeWorkout()!.name).toBe('Legs')
+    })
+
+    it('shows weekly progress and updates the target from the card', async () => {
+      const data = demoData()
+      data.settings.weeklyTarget = 3
+      await store.replaceAll(data)
+      await renderAt('/')
+
+      expect(screen.getByText('This week')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /of 3 workouts/ })).toBeTruthy()
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /This week: / })))
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: '5 workouts per week' })))
+
+      expect(store.getSnapshot().settings.weeklyTarget).toBe(5)
+      expect(screen.getByRole('button', { name: /of 5 workouts/ })).toBeTruthy()
+    })
+
+    it('shows at most three recent workouts and links to History', async () => {
+      await renderAt('/')
+      const section = screen.getByText('Recent').closest('section')!
+      expect(section.querySelectorAll('a[href^="/workout/"]')).toHaveLength(3)
+      expect(section.querySelector('a[href="/history"]')).toBeTruthy()
     })
   })
 

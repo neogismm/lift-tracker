@@ -4,15 +4,15 @@ import { Button, Card, Page, PageHeader } from '../components/ui'
 import { store, useActiveWorkout, useRoutines, useSettings, useWorkouts } from '../data/hooks'
 import { nextRoutineDay } from '../domain/rotation'
 import type { Routine, RoutineDay, Workout } from '../domain/types'
-import { ActiveWorkoutCard } from '../features/today/ActiveWorkoutCard'
 import { DayPickerSheet } from '../features/today/DayPickerSheet'
 import { DiscardSheet } from '../features/today/DiscardSheet'
 import { RecentWorkouts } from '../features/today/RecentWorkouts'
 import { RoutineCard } from '../features/today/RoutineCard'
 import { beginWorkout, emptyWorkout, workoutFromRoutineDay } from '../features/today/startWorkout'
-import { greeting, pickRoutine } from '../features/today/summary'
+import { greeting, pickRoutine, weeklyTargetOf } from '../features/today/summary'
 import { useNow } from '../features/today/useNow'
-import { WeekSummary } from '../features/today/WeekSummary'
+import { WeeklyCard } from '../features/today/WeeklyCard'
+import { WeeklyTargetSheet } from '../features/today/WeeklyTargetSheet'
 import { paths } from '../paths'
 
 /** A workout the user asked to start; built at confirm time so `startedAt` is accurate. */
@@ -37,8 +37,10 @@ export default function Home() {
     () => (routine ? [routine, ...liveRoutines.filter((r) => r.id !== routine.id)] : liveRoutines),
     [routine, liveRoutines],
   )
+  const weeklyTarget = weeklyTargetOf(settings)
 
   const [pickingDay, setPickingDay] = useState(false)
+  const [targetOpen, setTargetOpen] = useState(false)
   /** Set while the resume/discard dialog is open; `request` is undefined for a plain discard. */
   const [conflict, setConflict] = useState<{ request?: StartRequest } | null>(null)
 
@@ -51,6 +53,7 @@ export default function Home() {
   const startDay = (r: Routine, day: RoutineDay) =>
     requestStart({ label: day.name || 'workout', build: (t) => workoutFromRoutineDay(r, day, t) })
   const startEmpty = () => requestStart({ label: 'an empty workout', build: emptyWorkout })
+  const resumeActive = () => active && navigate(paths.workout(active.id))
 
   const dateLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(now)
 
@@ -75,41 +78,65 @@ export default function Home() {
         }
       />
       <Page className="flex flex-col gap-4">
-        {active && <ActiveWorkoutCard workout={active} onDiscard={() => setConflict({})} />}
+        <WeeklyCard workouts={workouts} now={now} target={weeklyTarget} onOpen={() => setTargetOpen(true)} />
 
         {routine ? (
-          <>
-            <RoutineCard
-              routine={routine}
-              day={nextDay}
-              workouts={workouts}
-              now={now}
-              blocked={!!active}
-              onStart={(day) => startDay(routine, day)}
-              onPickDay={() => setPickingDay(true)}
-            />
-            <Button variant="secondary" size="lg" onClick={startEmpty}>
-              Start empty workout
-            </Button>
-          </>
+          <RoutineCard
+            routine={routine}
+            day={nextDay}
+            workouts={workouts}
+            now={now}
+            active={active}
+            onStart={(day) => startDay(routine, day)}
+            onPickDay={() => setPickingDay(true)}
+            onResume={resumeActive}
+            onDiscard={() => setConflict({})}
+          />
         ) : (
           <Card className="flex flex-col items-center gap-3 px-6 py-8 text-center">
             <div className="text-lg font-semibold">Set up your first routine</div>
             <p className="text-sm text-muted">
               A routine is a few days you rotate through — like Push, Pull, Legs. Today will always show the next one, ready to start in one tap.
             </p>
-            <div className="mt-2 flex w-full max-w-xs flex-col gap-2">
-              <Button variant="primary" size="lg" onClick={() => navigate(paths.routine('new'))}>
+            {active && (
+              <div className="mt-2 flex w-full max-w-xs flex-col gap-2">
+                <Button variant="primary" size="lg" className="w-full" onClick={resumeActive}>
+                  <span className="truncate">Resume {active.name}</span>
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setConflict({})}
+                  className="min-h-10 rounded-lg text-sm text-muted transition-colors active:bg-surface-2 active:text-danger"
+                >
+                  Discard workout
+                </button>
+              </div>
+            )}
+            <div className={`${active ? '' : 'mt-2'} flex w-full max-w-xs flex-col gap-2`}>
+              <Button variant={active ? 'secondary' : 'primary'} size="lg" onClick={() => navigate(paths.routine('new'))}>
                 Create a routine
               </Button>
-              <Button variant="secondary" size="lg" onClick={startEmpty}>
+              <button
+                type="button"
+                onClick={startEmpty}
+                className="min-h-11 w-full rounded-lg text-sm text-muted transition-colors active:text-text"
+              >
                 Start empty workout
-              </Button>
+              </button>
             </div>
           </Card>
         )}
 
-        <WeekSummary workouts={workouts} now={now} />
+        {routine && (
+          <button
+            type="button"
+            onClick={startEmpty}
+            className="-mt-1 min-h-11 self-center px-4 text-sm text-muted transition-colors active:text-text"
+          >
+            Start empty workout
+          </button>
+        )}
+
         <RecentWorkouts workouts={workouts} now={now} />
       </Page>
 
@@ -120,6 +147,16 @@ export default function Home() {
         now={now}
         onSelect={startDay}
         onClose={() => setPickingDay(false)}
+      />
+
+      <WeeklyTargetSheet
+        open={targetOpen}
+        target={weeklyTarget}
+        onSelect={(n) => {
+          setTargetOpen(false)
+          store.updateSettings({ weeklyTarget: n })
+        }}
+        onClose={() => setTargetOpen(false)}
       />
 
       {active && (

@@ -11,6 +11,7 @@ import {
   startOfWeek,
   targetLabel,
   trainedDaysThisWeek,
+  weeklyTargetOf,
   workoutsThisWeek,
 } from './summary'
 
@@ -53,6 +54,17 @@ describe('week', () => {
     ]
     expect(workoutsThisWeek(ws, sat).map((w) => w.id)).toEqual(['mon', 'wed', 'wed2'])
     expect(trainedDaysThisWeek(ws, sat)).toEqual([true, false, true, false, false, false, false])
+  })
+})
+
+describe('weeklyTargetOf', () => {
+  it('defaults, rounds and clamps to 1–7', () => {
+    expect(weeklyTargetOf(defaultSettings())).toBe(3)
+    expect(weeklyTargetOf({ ...defaultSettings(), weeklyTarget: 5 })).toBe(5)
+    expect(weeklyTargetOf({ ...defaultSettings(), weeklyTarget: 0 })).toBe(1)
+    expect(weeklyTargetOf({ ...defaultSettings(), weeklyTarget: 9 })).toBe(7)
+    expect(weeklyTargetOf({ ...defaultSettings(), weeklyTarget: 4.6 })).toBe(5)
+    expect(weeklyTargetOf({ ...defaultSettings(), weeklyTarget: Number.NaN })).toBe(3)
   })
 })
 
