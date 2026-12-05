@@ -105,6 +105,9 @@ export function createLocalStore(storage: Storage | undefined = globalThis.local
     deleteBodyweight(id) {
       commitBodyweight((data.bodyweight ?? []).filter((e) => e.id !== id))
     },
+    // localStorage writes are synchronous.
+    whenSaved: () => Promise.resolve(),
+
     async replaceAll(d: ExportData) {
       const bodyweight = normalizeBodyweight(d.bodyweight ?? [])
       commit({

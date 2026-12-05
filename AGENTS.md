@@ -10,6 +10,8 @@ Tailwind 4, Recharts, Supabase (Auth + Postgres + Realtime), Firebase Hosting, V
   offline outbox, pull/realtime), React hooks (`hooks.ts`), exercise library.
 - `src/components/` — shared UI (`ui.tsx`: Button, Card, Sheet…), `Layout`, `ExercisePicker`.
 - `src/pages/` — one file per route; `src/features/<name>/` — that screen's components and helpers.
+- `src/update/` — keeps the installed app on the latest deploy: checked before the first render and after
+  ≥ 10 min away (the service worker is in prompt mode; this decides when to switch). Reloads wait for `store.whenSaved()`.
 - `@supabase/supabase-js` is imported only in `src/supabase.ts`, `src/data/supabase*.ts`, `src/auth/`.
   `src/auth/session.ts` is the one source of "who is signed in" (it stays signed in offline).
 - Colour and motion tokens (`bg-surface`, `text-muted`, `animate-rise`, …) live in `src/index.css`.

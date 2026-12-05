@@ -9,7 +9,10 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // A new version waits until src/update/appUpdate.ts switches to it (at launch, or after a long
+      // absence), so a running page never loses its files mid-session. It registers the worker itself.
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icon.svg', 'favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'Lift Tracker',
@@ -50,14 +53,13 @@ export default defineConfig({
   ],
   server: { host: true },
   build: {
-    // firebase (~190 kB gz) and the lazily loaded exercise instructions are known-large chunks.
+    // The main chunk and the lazily loaded exercise instructions are known-large.
     chunkSizeWarningLimit: 700,
     rolldownOptions: {
       output: {
         // Vendor chunks change rarely, so they stay cached across deploys.
         codeSplitting: {
           groups: [
-            { name: 'firebase', test: /node_modules[\\/](@firebase|firebase)[\\/]/ },
             { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/ },
           ],
         },
@@ -66,7 +68,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    // Tests always use the local store, even when .env.local configures Firebase.
+    // Tests always use the local store, even when .env.local configures Supabase.
     env: { VITE_STORE: 'local' },
     include: ['src/**/*.test.{ts,tsx}'],
   },

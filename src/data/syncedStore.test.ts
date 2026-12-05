@@ -52,6 +52,7 @@ function fake() {
 
   return {
     store,
+    backend,
     writes,
     listeners,
     onAccessDenied,
@@ -397,5 +398,26 @@ describe('helpers', () => {
     expect(deepEqual({ a: 1 }, { a: 2 })).toBe(false)
     expect(deepEqual([1, 2], [1, 2, 3])).toBe(false)
     expect(deepEqual({ a: [] }, { a: {} })).toBe(false)
+  })
+})
+
+describe('whenSaved', () => {
+  it('waits for the backend to store queued writes locally', async () => {
+    const f = fake()
+    let stored!: () => void
+    const persisted = vi.fn(() => new Promise<void>((resolve) => (stored = resolve)))
+    const store = createSyncedStore({ ...f.backend, persisted })
+    let done = false
+    const saved = store.whenSaved().then(() => (done = true))
+    await Promise.resolve()
+    expect(persisted).toHaveBeenCalledTimes(1)
+    expect(done).toBe(false)
+    stored()
+    await saved
+    expect(done).toBe(true)
+  })
+
+  it('resolves at once when the backend has no local persistence', async () => {
+    await expect(fake().store.whenSaved()).resolves.toBeUndefined()
   })
 })

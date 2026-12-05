@@ -42,6 +42,9 @@ export interface Store {
 
   /** Wipes all user data and replaces it with `data` (import). */
   replaceAll(data: ExportData): Promise<void>
+
+  /** Resolves once every write made so far is stored on this device (call before reloading the page). */
+  whenSaved(): Promise<void>
 }
 
 // ---------- bodyweight helpers (shared by both stores) ----------

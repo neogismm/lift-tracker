@@ -56,6 +56,8 @@ export interface SyncBackend {
   mergeSettings(uid: string, fields: Data): Promise<void>
   /** Atomic batch; callers keep it ≤ MAX_BATCH_OPS. */
   commit(uid: string, ops: BatchOp[]): Promise<void>
+  /** Resolves once queued local persistence (cache + outbox) has been written. */
+  persisted?(): Promise<void>
 }
 
 export const MAX_BATCH_OPS = 500
@@ -359,6 +361,8 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
      * Resolves once the change is applied locally (it syncs in the background, like other writes);
      * batches are atomic individually, not as a whole.
      */
+    whenSaved: () => backend.persisted?.() ?? Promise.resolve(),
+
     async replaceAll(data) {
       const forUid = signedIn('replaceAll')
       if (!forUid) throw new Error('Not signed in')

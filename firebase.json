@@ -24,15 +24,6 @@
         ]
       },
       {
-        "source": "/registerSW.js",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      },
-      {
         "source": "/index.html",
         "headers": [
           {

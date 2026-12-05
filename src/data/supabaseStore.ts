@@ -116,6 +116,7 @@ export function supabaseBackend(): SyncBackend {
     remove: (uid, collection, key) => engine.remove(uid, collection, key),
     mergeSettings: (uid, fields) => engine.mergeSettings(uid, fields),
     commit: (uid, ops) => engine.commit(uid, ops),
+    persisted: () => engine.persisted(),
   }
 }
 
