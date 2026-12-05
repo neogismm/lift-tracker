@@ -1,5 +1,23 @@
-import { TodoPage } from '../components/ui'
+import { Page, PageHeader } from '../components/ui'
+import { AccountSection } from '../features/settings/AccountSection'
+import { AboutSection, InstallSection } from '../features/settings/AppSections'
+import { DataSection } from '../features/settings/DataSection'
+import { BodyweightSection, DefaultsSection, StepsSection, UnitsSection } from '../features/settings/PreferenceSections'
 
 export default function Settings() {
-  return <TodoPage title="Settings" ticket="T8" />
+  return (
+    <>
+      <PageHeader title="Settings" />
+      <Page className="space-y-6">
+        <UnitsSection />
+        <DefaultsSection />
+        <StepsSection />
+        <BodyweightSection />
+        <AccountSection />
+        <DataSection />
+        <InstallSection />
+        <AboutSection />
+      </Page>
+    </>
+  )
 }
