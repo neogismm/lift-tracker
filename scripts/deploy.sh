@@ -35,7 +35,7 @@ npm run build
 npx -y firebase-tools@latest deploy --only hosting "$@"
 deployed=1
 
-if git commit -q -m "Release v$version" -- package.json package-lock.json && git tag "v$version"; then
+if git commit -q -m "Release v$version" -- package.json package-lock.json && git tag -a "v$version" -m "Release v$version"; then
   echo "deploy: v$version is live; committed and tagged (push with: git push --follow-tags)."
 else
   echo "deploy: v$version is live, but committing/tagging the version failed — commit package.json yourself." >&2
