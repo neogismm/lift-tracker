@@ -7,6 +7,12 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string
   /** Publishable (anon) key — safe to ship in the bundle; RLS protects the data. */
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string
+  /**
+   * Production host without a scheme (e.g. lift-tracker-cdab0.firebaseapp.com). Other Firebase
+   * Hosting domains redirect here so there is one origin — and therefore one auth session, one
+   * offline cache and one OAuth redirect URL. Unset in dev.
+   */
+  readonly VITE_CANONICAL_HOST?: string
   readonly VITE_FIREBASE_API_KEY?: string
   readonly VITE_FIREBASE_AUTH_DOMAIN?: string
   readonly VITE_FIREBASE_PROJECT_ID?: string
