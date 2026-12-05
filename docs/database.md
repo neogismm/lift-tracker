@@ -24,12 +24,24 @@ npm run db -- sql "select email, workout_id, started_at, volume_kg from reportin
 npm run db -- sql "select * from reporting.sets where exercise_name ilike '%bench%' limit 20" --json
 ```
 
-`npm run db` reads `DATABASE_URL` from the environment or `.env.db` (gitignored). Put this in
-`.env.db` for the local stack:
+`npm run db` reads `DATABASE_URL` from the environment or `.env.db` (gitignored). On the
+maintainer's machine `.env.db` already points at the **hosted** project as `lift_agent`
+(Session pooler). For the local stack use:
 
 ```
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
 ```
+
+Hosted logins (defined in `supabase/migrations/20261206030000_ops_roles.sql`; passwords are set
+out of band and live only in `.env.db` / the GitHub secret):
+
+| Role | Can do | Used by |
+| --- | --- | --- |
+| `lift_agent` | read everything (incl. `auth.users`, `reporting`), insert/update/delete app data in `public`; no DDL | `npm run db`, agents |
+| `lift_backup` | read only | `.github/workflows/db-backup.yml` (`SUPABASE_DB_URL`) |
+
+Schema changes never go through these logins: add a migration and run
+`SUPABASE_ACCESS_TOKEN=… npx supabase db push --remote`.
 
 Do not write to `public.workouts` etc. by hand while the app is running — use `apply_ops`,
 the CLI import, or a migration. Reads are always safe.
@@ -506,7 +518,8 @@ Workflow: `.github/workflows/db-backup.yml`.
 - Dumps:
   - `public` + `reporting` schema and data (documents, sync functions, views, comments, RLS
     policies, exercise library);
-  - `auth.users` data only, so user ids survive;
+  - `auth.users` + `auth.identities` data only, so user ids survive and Google sign-in maps back to
+    the same user;
   - `restore-post.sql`: grants/revokes + realtime publication membership.
 - Gzips and uploads all three as `db-backup-<run number>` with **90-day retention**. The daily run
   also keeps a free-tier project active.
@@ -549,10 +562,9 @@ select user_id, email, last_sign_in_at from reporting.users order by email;
 
 Caveats:
 
-- `auth.users` is restored, but **`auth.identities` and sessions are not**. The password hash and
-  email are present, so email/password sign-in may work. OAuth (Google) users may need their
-  provider identity recreated (Supabase Auth admin API) before sign-in works. Verify each account
-  after a restore.
+- `auth.users` and `auth.identities` are restored (so Google sign-in maps to the same user ids);
+  sessions are not, so everyone signs in again. Restore `auth.users` before `auth.identities`
+  (the dump file already has them in that order). Verify a sign-in after a restore.
 - The app's Supabase URL/anon key must be pointed at the restored project (`.env.local` or hosting
   build config).
 - If you restore into a project where migrations were already applied, drop the app tables/schema
