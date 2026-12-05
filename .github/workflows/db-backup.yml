@@ -159,10 +159,10 @@ jobs:
           test -s backup/public-reporting.sql.gz
           test -s backup/auth-users.sql.gz
           test -s backup/restore-post.sql.gz
-          gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE TABLE public.workouts'
-          gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE VIEW reporting.sets'
-          gzip -dc backup/auth-users.sql.gz | grep -q 'COPY auth.users'
-          gzip -dc backup/auth-users.sql.gz | grep -q 'COPY auth.identities'
+          gzip -dc backup/public-reporting.sql.gz | grep -F 'CREATE TABLE public.workouts' > /dev/null
+          gzip -dc backup/public-reporting.sql.gz | grep -F 'CREATE VIEW reporting.sets' > /dev/null
+          gzip -dc backup/auth-users.sql.gz | grep -F 'COPY auth.users' > /dev/null
+          gzip -dc backup/auth-users.sql.gz | grep -F 'COPY auth.identities' > /dev/null
 
       - name: Upload backup artifact
         uses: actions/upload-artifact@v4
