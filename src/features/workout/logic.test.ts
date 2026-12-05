@@ -1,0 +1,326 @@
+import { describe, expect, it } from 'vitest'
+import { defaultSettings } from '../../domain/defaults'
+import { getExerciseSessions } from '../../domain/history'
+import type { Suggestion } from '../../domain/progression'
+import type { Exercise, ExerciseKind, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
+import { displayWeight, unitToKg } from '../../domain/units'
+import {
+  addSet,
+  completeSet,
+  countDoneSets,
+  countUntickedWithValues,
+  finalizeWorkout,
+  formatPRValue,
+  formatPrevious,
+  formatVolume,
+  fromLocalInputValue,
+  moveEntry,
+  newEntry,
+  parseDecimal,
+  parseInteger,
+  parseTime,
+  patchSet,
+  placeholderFor,
+  resolveRow,
+  setBadge,
+  summarizeWorkout,
+  swapExercise,
+  targetLine,
+  toLocalInputValue,
+  uncompleteSet,
+  withNotes,
+  workoutVolumeKg,
+} from './logic'
+
+const ex = (id: string, kind: ExerciseKind, perHand = false): Exercise => ({
+  id,
+  name: id,
+  kind,
+  equipment: perHand ? 'dumbbell' : 'barbell',
+  primaryMuscles: [],
+  secondaryMuscles: [],
+  perHand,
+  isCustom: false,
+})
+const BENCH = ex('lib:bench', 'weight_reps')
+const DB_PRESS = ex('lib:db', 'weight_reps', true)
+const PULLUP = ex('lib:pullup', 'bodyweight_reps')
+const PLANK = ex('lib:plank', 'duration')
+const RUN = ex('lib:run', 'distance')
+const byId = new Map([BENCH, DB_PRESS, PULLUP, PLANK, RUN].map((e) => [e.id, e]))
+const kindOf = (id: string) => byId.get(id)!.kind
+
+let n = 0
+const set = (p: Partial<WorkoutSet> = {}): WorkoutSet => ({ id: `s${++n}`, type: 'working', done: false, ...p })
+const entry = (exerciseId: string, sets: WorkoutSet[], id = `e${++n}`): WorkoutExercise => ({ id, exerciseId, sets })
+const workout = (exercises: WorkoutExercise[], p: Partial<Workout> = {}): Workout => ({
+  id: 'w',
+  name: 'Push',
+  startedAt: 1_000_000,
+  updatedAt: 1_000_000,
+  exercises,
+  ...p,
+})
+const suggestion = (sets: Suggestion['sets']): Suggestion => ({ kind: 'add_reps', sets, reason: 'test' })
+
+describe('placeholders', () => {
+  const prev = set({ weightKg: 60, reps: 8, done: true })
+
+  it('uses the suggestion for working sets, by position, falling back to the last suggested set', () => {
+    const sug = suggestion([
+      { weightKg: 62.5, reps: 5 },
+      { weightKg: 62.5, reps: 6 },
+    ])
+    expect(placeholderFor({ kind: 'weight_reps', type: 'working', indexWithinType: 1, suggestion: sug, previous: prev })).toEqual({
+      weightKg: 62.5,
+      reps: 6,
+    })
+    expect(placeholderFor({ kind: 'weight_reps', type: 'working', indexWithinType: 5, suggestion: sug, previous: prev })).toEqual({
+      weightKg: 62.5,
+      reps: 6,
+    })
+  })
+
+  it('falls back to previous values when there is no suggestion (stub) or for non-working sets', () => {
+    expect(placeholderFor({ kind: 'weight_reps', type: 'working', indexWithinType: 0, suggestion: null, previous: prev })).toEqual({
+      weightKg: 60,
+      reps: 8,
+    })
+    const sug = suggestion([{ weightKg: 100, reps: 5 }])
+    const warm = set({ type: 'warmup', weightKg: 30, reps: 10 })
+    expect(placeholderFor({ kind: 'weight_reps', type: 'warmup', indexWithinType: 0, suggestion: sug, previous: warm })).toEqual({
+      weightKg: 30,
+      reps: 10,
+    })
+    expect(placeholderFor({ kind: 'weight_reps', type: 'working', indexWithinType: 0, suggestion: null, previous: undefined })).toEqual({})
+  })
+
+  it('merges missing suggestion fields with previous for duration, not for bodyweight', () => {
+    const plankPrev = set({ seconds: 50, weightKg: 10 })
+    expect(placeholderFor({ kind: 'duration', type: 'working', indexWithinType: 0, suggestion: suggestion([{ seconds: 55 }]), previous: plankPrev })).toEqual({
+      seconds: 55,
+      weightKg: 10,
+    })
+    const assisted = set({ reps: 10, weightKg: -5 })
+    expect(placeholderFor({ kind: 'bodyweight_reps', type: 'working', indexWithinType: 0, suggestion: suggestion([{ reps: 6 }]), previous: assisted })).toEqual({
+      reps: 6,
+    })
+  })
+
+  it('only exposes fields relevant to the kind', () => {
+    const run = set({ meters: 5000, seconds: 1500, reps: 3 })
+    expect(placeholderFor({ kind: 'distance', type: 'working', indexWithinType: 0, suggestion: null, previous: run })).toEqual({
+      meters: 5000,
+      seconds: 1500,
+    })
+  })
+
+  it('resolves previous + placeholder by position within set type from real history', () => {
+    const past: Workout = workout(
+      [entry(BENCH.id, [set({ type: 'warmup', weightKg: 30, reps: 10, done: true }), set({ weightKg: 60, reps: 8, done: true }), set({ weightKg: 60, reps: 7, done: true })])],
+      { id: 'past', endedAt: 2_000_000 },
+    )
+    const session = getExerciseSessions([past], BENCH.id)[0]
+    const sets = [set({ type: 'warmup' }), set(), set(), set()]
+    expect(resolveRow(sets, 0, 'weight_reps', session, null).placeholder).toEqual({ weightKg: 30, reps: 10 })
+    expect(resolveRow(sets, 2, 'weight_reps', session, null).placeholder).toEqual({ weightKg: 60, reps: 7 })
+    // 3rd working set: previous only had 2 → last of type
+    expect(resolveRow(sets, 3, 'weight_reps', session, null).previous?.reps).toBe(7)
+  })
+})
+
+describe('ticking sets', () => {
+  it('copies placeholders into empty fields and marks done', () => {
+    const res = completeSet(set({ reps: 9 }), 'weight_reps', { weightKg: 60, reps: 8 }, 123)
+    expect(res.missing).toBeUndefined()
+    expect(res.set).toMatchObject({ weightKg: 60, reps: 9, done: true, completedAt: 123 })
+  })
+
+  it('reports the first missing required field when there is nothing to copy', () => {
+    expect(completeSet(set(), 'weight_reps', {}, 1)).toMatchObject({ missing: 'weightKg', set: { done: false } })
+    expect(completeSet(set({ weightKg: 50 }), 'weight_reps', {}, 1).missing).toBe('reps')
+    expect(completeSet(set(), 'bodyweight_reps', {}, 1).missing).toBe('reps')
+    expect(completeSet(set({ reps: 8 }), 'bodyweight_reps', {}, 1).missing).toBeUndefined()
+    expect(completeSet(set(), 'duration', { seconds: 45 }, 1).set).toMatchObject({ seconds: 45, done: true })
+    expect(completeSet(set({ seconds: 600 }), 'distance', {}, 1).missing).toBe('meters')
+  })
+
+  it('unticks without leaving completedAt behind; patches drop undefined keys', () => {
+    const s = uncompleteSet(set({ done: true, completedAt: 5, reps: 5 }))
+    expect(s.done).toBe(false)
+    expect('completedAt' in s).toBe(false)
+    const p = patchSet(set({ weightKg: 10, reps: 5 }), { weightKg: undefined })
+    expect('weightKg' in p).toBe(false)
+    expect(p.reps).toBe(5)
+  })
+})
+
+describe('finish cleanup', () => {
+  const build = () =>
+    workout([
+      entry(BENCH.id, [set({ weightKg: 60, reps: 8, done: true }), set({ weightKg: 60 }), set()], 'bench'),
+      entry(PULLUP.id, [set(), set()], 'pullup'),
+      entry(PLANK.id, [set({ seconds: 40, done: true }), set({ seconds: 45 })], 'plank'),
+    ])
+
+  it('counts unticked sets with values', () => {
+    expect(countUntickedWithValues(build(), kindOf)).toBe(2)
+  })
+
+  it('discard mode drops unticked sets and empty exercises', () => {
+    const w = finalizeWorkout(build(), { logUnticked: false, kindOf, now: 9 })
+    expect(w.exercises.map((e) => e.id)).toEqual(['bench', 'plank'])
+    expect(w.exercises[0].sets).toHaveLength(1)
+    expect(countDoneSets(w)).toBe(2)
+  })
+
+  it('log mode ticks sets with values, filling gaps from placeholders; incomplete ones are dropped', () => {
+    const placeholderOf = (entryId: string) => (entryId === 'bench' ? { weightKg: 60, reps: 7 } : {})
+    const w = finalizeWorkout(build(), { logUnticked: true, kindOf, placeholderOf, now: 9 })
+    expect(w.exercises[0].sets.map((s) => [s.weightKg, s.reps, s.done])).toEqual([
+      [60, 8, true],
+      [60, 7, true],
+    ])
+    expect(w.exercises[1].sets.map((s) => [s.seconds, s.done, s.completedAt])).toEqual([
+      [40, true, undefined],
+      [45, true, 9],
+    ])
+    const noFill = finalizeWorkout(build(), { logUnticked: true, kindOf, now: 9 })
+    expect(noFill.exercises[0].sets).toHaveLength(1) // 60 kg with no reps can't be logged
+  })
+})
+
+describe('volume + summary', () => {
+  it('sums weight × reps of done working/failure sets, ×2 per hand, ignoring warmups/drops/others', () => {
+    const w = workout(
+      [
+        entry(BENCH.id, [
+          set({ type: 'warmup', weightKg: 40, reps: 10, done: true }),
+          set({ weightKg: 100, reps: 5, done: true }),
+          set({ type: 'failure', weightKg: 100, reps: 3, done: true }),
+          set({ type: 'drop', weightKg: 60, reps: 10, done: true }),
+          set({ weightKg: 100, reps: 5 }), // not done
+        ]),
+        entry(DB_PRESS.id, [set({ weightKg: 20, reps: 10, done: true })]),
+        entry(PULLUP.id, [set({ reps: 10, done: true }), set({ weightKg: 10, reps: 5, done: true }), set({ weightKg: -10, reps: 8, done: true })]),
+        entry(PLANK.id, [set({ seconds: 60, weightKg: 20, done: true })]),
+        entry('lib:unknown', [set({ weightKg: 999, reps: 1, done: true })]),
+      ],
+      { endedAt: 1_000_000 + 3_600_000 },
+    )
+    expect(workoutVolumeKg(w, byId)).toBe(500 + 300 + 400 + 50)
+    expect(summarizeWorkout(w, byId)).toEqual({ durationMs: 3_600_000, sets: 10, volumeKg: 1250 })
+  })
+
+  it('formats volume and PR values in the user unit', () => {
+    expect(formatVolume(1250, 'kg')).toBe(`${(1250).toLocaleString()} kg`)
+    expect(formatVolume(unitToKg(1000, 'lb'), 'lb')).toBe(`${(1000).toLocaleString()} lb`)
+    expect(formatPRValue('weight', unitToKg(135, 'lb'), 'lb')).toBe('135 lb')
+    expect(formatPRValue('reps', 12, 'kg')).toBe('12 reps')
+    expect(formatPRValue('duration', 75, 'kg')).toBe('1:15')
+    expect(formatPRValue('pace', 300, 'kg')).toBe('5:00 /km')
+  })
+})
+
+describe('editing helpers', () => {
+  const settings = defaultSettings()
+
+  it('new entries get default targets and empty working sets (1 for distance)', () => {
+    const e = newEntry(BENCH, settings)
+    expect(e.target).toEqual({ sets: 3, repMin: 5, repMax: 10 })
+    expect(e.sets).toHaveLength(3)
+    expect(e.sets.every((s) => s.type === 'working' && !s.done && s.reps == null)).toBe(true)
+    expect(newEntry(RUN, settings).sets).toHaveLength(1)
+    expect(newEntry(PLANK, settings).target?.targetSeconds).toBe(60)
+  })
+
+  it('add set copies the last values, not done', () => {
+    const e = addSet(entry(BENCH.id, [set({ weightKg: 60, reps: 8, done: true, rpe: 9, completedAt: 1 })]))
+    expect(e.sets[1]).toMatchObject({ weightKg: 60, reps: 8, done: false, type: 'working' })
+    expect(e.sets[1].rpe).toBeUndefined()
+    expect(e.sets[1].completedAt).toBeUndefined()
+    expect(e.sets[1].id).not.toBe(e.sets[0].id)
+    expect(addSet(entry(BENCH.id, [])).sets).toHaveLength(1)
+  })
+
+  it('swap keeps sets; clears values only when the kind changes', () => {
+    const e = entry(BENCH.id, [set({ weightKg: 60, reps: 8, done: true }), set({ type: 'warmup', weightKg: 20 })])
+    const same = swapExercise(e, 'weight_reps', DB_PRESS)
+    expect(same.exerciseId).toBe(DB_PRESS.id)
+    expect(same.sets).toEqual(e.sets)
+    const other = swapExercise(e, 'weight_reps', PLANK)
+    expect(other.sets.map((s) => ({ ...s }))).toEqual([
+      { id: e.sets[0].id, type: 'working', done: false },
+      { id: e.sets[1].id, type: 'warmup', done: false },
+    ])
+  })
+
+  it('moves entries within bounds', () => {
+    const w = workout([entry(BENCH.id, [], 'a'), entry(PULLUP.id, [], 'b')])
+    expect(moveEntry(w, 'b', -1).exercises.map((e) => e.id)).toEqual(['b', 'a'])
+    expect(moveEntry(w, 'a', -1)).toBe(w)
+  })
+
+  it('notes: empty clears the key', () => {
+    expect(withNotes({ notes: 'x' }, undefined)).toEqual({})
+    expect(withNotes({}, 'hi')).toEqual({ notes: 'hi' })
+  })
+})
+
+describe('formatting + parsing', () => {
+  it('labels set badges', () => {
+    const sets = [set({ type: 'warmup' }), set(), set({ type: 'drop' }), set(), set({ type: 'failure' })]
+    expect(sets.map((_, i) => setBadge(sets, i))).toEqual(['W', '1', 'D', '2', 'F'])
+  })
+
+  it('formats previous values per kind and unit', () => {
+    expect(formatPrevious(set({ weightKg: 62.5, reps: 8 }), 'weight_reps', 'kg')).toBe('62.5 × 8')
+    expect(formatPrevious(set({ weightKg: unitToKg(135, 'lb'), reps: 5 }), 'weight_reps', 'lb')).toBe('135 × 5')
+    expect(formatPrevious(set({ reps: 10 }), 'bodyweight_reps', 'kg')).toBe('BW × 10')
+    expect(formatPrevious(set({ weightKg: 10, reps: 6 }), 'bodyweight_reps', 'kg')).toBe('+10 × 6')
+    expect(formatPrevious(set({ weightKg: -10, reps: 6 }), 'bodyweight_reps', 'kg')).toBe('−10 × 6')
+    expect(formatPrevious(set({ seconds: 75, weightKg: 10 }), 'duration', 'kg')).toBe('1:15 +10')
+    expect(formatPrevious(set({ meters: 5000, seconds: 1500 }), 'distance', 'kg')).toBe('5 km · 25:00')
+    expect(formatPrevious(undefined, 'weight_reps', 'kg')).toBe('—')
+  })
+
+  it('formats target lines', () => {
+    expect(targetLine({ sets: 3, repMin: 5, repMax: 10 }, 'weight_reps')).toBe('3 × 5–10')
+    expect(targetLine({ sets: 5, repMin: 5, repMax: 5, targetRpe: 8 }, 'weight_reps')).toBe('5 × 5 @ RPE 8')
+    expect(targetLine({ sets: 3, repMin: 0, repMax: 0, targetSeconds: 45 }, 'duration')).toBe('3 × 0:45')
+    expect(targetLine({ sets: 1, repMin: 0, repMax: 0 }, 'distance')).toBe('1 set')
+  })
+
+  it('parses times typed on a number pad', () => {
+    expect(parseTime('1:15')).toBe(75)
+    expect(parseTime('1:02:05')).toBe(3725)
+    expect(parseTime('45')).toBe(45)
+    expect(parseTime('115')).toBe(75)
+    expect(parseTime('2000')).toBe(1200)
+    expect(parseTime('1:')).toBe(60)
+    expect(parseTime('')).toBeNull()
+    expect(parseTime('1.5')).toBeNull()
+  })
+
+  it('parses numbers', () => {
+    expect(parseDecimal('62,5')).toBe(62.5)
+    expect(parseDecimal('62.')).toBe(62)
+    expect(parseDecimal('-10')).toBe(-10)
+    expect(parseDecimal('-')).toBeNull()
+    expect(parseDecimal('abc')).toBeNull()
+    expect(parseInteger('8')).toBe(8)
+    expect(parseInteger('8.5')).toBeNull()
+  })
+
+  it('lb weights survive the kg round trip', () => {
+    const kg = unitToKg(135, 'lb')
+    expect(displayWeight(kg, 'lb')).toBe(135)
+  })
+
+  it('round-trips datetime-local values', () => {
+    const ms = new Date(2026, 10, 3, 18, 5).getTime()
+    expect(toLocalInputValue(ms)).toBe('2026-11-03T18:05')
+    expect(fromLocalInputValue('2026-11-03T18:05')).toBe(ms)
+    expect(fromLocalInputValue('')).toBeNull()
+  })
+})

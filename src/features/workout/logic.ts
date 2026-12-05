@@ -1,0 +1,426 @@
+// Pure helpers for the workout logger. No React here — everything is unit-tested in logic.test.ts.
+import type { PRKind } from '../../domain/analytics'
+import { isWorkingSet, previousSetFor, type ExerciseSession } from '../../domain/history'
+import { newId } from '../../domain/ids'
+import type { ProgressionTarget, Suggestion } from '../../domain/progression'
+import type { Exercise, ExerciseKind, Settings, SetType, Unit, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
+import { displayWeight, distanceUnit, formatDistance, formatDuration, formatNumber, formatWeight, metersToDisplay } from '../../domain/units'
+
+export type ValueField = 'weightKg' | 'reps' | 'seconds' | 'meters'
+export type SetValues = Partial<Pick<WorkoutSet, ValueField>>
+
+/** The two input columns of a set row, in display order. */
+export const FIELDS: Record<ExerciseKind, readonly [ValueField, ValueField]> = {
+  weight_reps: ['weightKg', 'reps'],
+  bodyweight_reps: ['weightKg', 'reps'],
+  duration: ['seconds', 'weightKg'],
+  distance: ['meters', 'seconds'],
+}
+
+/** Fields a set needs before it can be ticked. */
+export const REQUIRED: Record<ExerciseKind, readonly ValueField[]> = {
+  weight_reps: ['weightKg', 'reps'],
+  bodyweight_reps: ['reps'],
+  duration: ['seconds'],
+  distance: ['meters'],
+}
+
+export const SET_TYPES: SetType[] = ['warmup', 'working', 'drop', 'failure']
+
+export const SET_TYPE_LABEL: Record<SetType, string> = {
+  warmup: 'Warm-up',
+  working: 'Working',
+  drop: 'Drop set',
+  failure: 'Failure',
+}
+
+/** Picks the value fields relevant to `kind` that are actually set. */
+export function valuesOf(set: SetValues | undefined, kind: ExerciseKind): SetValues {
+  const out: SetValues = {}
+  if (!set) return out
+  for (const f of FIELDS[kind]) if (set[f] != null) out[f] = set[f]
+  return out
+}
+
+export function hasValues(set: SetValues, kind: ExerciseKind): boolean {
+  return FIELDS[kind].some((f) => set[f] != null)
+}
+
+/** Position of `sets[index]` among the sets of the same type (0-based). */
+export function indexWithinType(sets: WorkoutSet[], index: number): number {
+  const type = sets[index]?.type
+  let n = 0
+  for (let i = 0; i < index; i++) if (sets[i].type === type) n++
+  return n
+}
+
+/** Badge text: 1, 2, 3 … for working sets, W / D / F otherwise. */
+export function setBadge(sets: WorkoutSet[], index: number): string {
+  const type = sets[index].type
+  if (type === 'warmup') return 'W'
+  if (type === 'drop') return 'D'
+  if (type === 'failure') return 'F'
+  return String(indexWithinType(sets, index) + 1)
+}
+
+/**
+ * What an empty set row shows as placeholders (and copies in when ticked).
+ * Working sets: the progression suggestion for that position, else the previous session's set.
+ * Other set types: the previous session's set of the same type.
+ *
+ * For weight_reps / duration, fields the suggestion leaves out fall back to the previous values
+ * (e.g. a duration suggestion that only sets seconds keeps last time's added weight).
+ * For bodyweight_reps the suggestion is taken as-is: an undefined weight there means "no added weight".
+ */
+export function placeholderFor(args: {
+  kind: ExerciseKind
+  type: SetType
+  indexWithinType: number
+  suggestion: Suggestion | null
+  previous: WorkoutSet | undefined
+}): SetValues {
+  const { kind, type, suggestion } = args
+  const prev = valuesOf(args.previous, kind)
+  if (type === 'working' && suggestion && suggestion.sets.length > 0) {
+    const s = suggestion.sets[Math.min(args.indexWithinType, suggestion.sets.length - 1)]
+    const sug = valuesOf(s, kind)
+    if (Object.keys(sug).length === 0) return prev
+    return kind === 'bodyweight_reps' ? sug : { ...prev, ...sug }
+  }
+  return prev
+}
+
+/** Previous set + placeholder for `sets[index]` of an entry. */
+export function resolveRow(
+  sets: WorkoutSet[],
+  index: number,
+  kind: ExerciseKind,
+  session: ExerciseSession | undefined,
+  suggestion: Suggestion | null,
+): { previous: WorkoutSet | undefined; placeholder: SetValues } {
+  const set = sets[index]
+  const idx = indexWithinType(sets, index)
+  const previous = previousSetFor(session, set.type, idx)
+  return { previous, placeholder: placeholderFor({ kind, type: set.type, indexWithinType: idx, suggestion, previous }) }
+}
+
+export type CompleteResult = { set: WorkoutSet; missing?: undefined } | { set: WorkoutSet; missing: ValueField }
+
+/**
+ * Tick a set: empty fields take the placeholder values. If a required field is still empty,
+ * the set is returned not-done with `missing` = the field to focus.
+ */
+export function completeSet(set: WorkoutSet, kind: ExerciseKind, placeholder: SetValues, now: number): CompleteResult {
+  const filled: WorkoutSet = { ...set }
+  for (const f of FIELDS[kind]) if (filled[f] == null && placeholder[f] != null) filled[f] = placeholder[f]
+  const missing = FIELDS[kind].find((f) => REQUIRED[kind].includes(f) && filled[f] == null)
+  if (missing) return { set: { ...filled, done: false }, missing }
+  return { set: { ...filled, done: true, completedAt: now } }
+}
+
+/** Applies a patch; `undefined` removes the key (Firestore rejects undefined values). */
+export function patchSet(set: WorkoutSet, patch: Partial<WorkoutSet>): WorkoutSet {
+  const next = { ...set, ...patch } as Record<string, unknown>
+  for (const k of Object.keys(patch)) if (next[k] === undefined) delete next[k]
+  return next as unknown as WorkoutSet
+}
+
+export function uncompleteSet(set: WorkoutSet): WorkoutSet {
+  const next: WorkoutSet = { ...set, done: false }
+  delete next.completedAt
+  return next
+}
+
+// ---------- finishing ----------
+
+export type KindOf = (exerciseId: string) => ExerciseKind
+
+/** Unticked sets that have at least one value typed in (the "log or discard?" question). */
+export function countUntickedWithValues(workout: Workout, kindOf: KindOf): number {
+  let n = 0
+  for (const e of workout.exercises) {
+    const kind = kindOf(e.exerciseId)
+    for (const s of e.sets) if (!s.done && hasValues(s, kind)) n++
+  }
+  return n
+}
+
+export function countDoneSets(workout: Workout): number {
+  return workout.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
+}
+
+/**
+ * Cleanup before finishing/saving: empty unticked sets are dropped; unticked sets with values are
+ * either logged (placeholders fill their gaps, as when ticking) or dropped. Exercises left without
+ * sets are removed. Does not touch startedAt/endedAt.
+ */
+export function finalizeWorkout(
+  workout: Workout,
+  opts: {
+    logUnticked: boolean
+    kindOf: KindOf
+    placeholderOf?: (entryId: string, setId: string) => SetValues
+    now: number
+  },
+): Workout {
+  const exercises: WorkoutExercise[] = []
+  for (const e of workout.exercises) {
+    const kind = opts.kindOf(e.exerciseId)
+    const sets: WorkoutSet[] = []
+    for (const s of e.sets) {
+      if (s.done) {
+        sets.push(s)
+        continue
+      }
+      if (!opts.logUnticked || !hasValues(s, kind)) continue
+      const res = completeSet(s, kind, opts.placeholderOf?.(e.id, s.id) ?? {}, opts.now)
+      if (!res.missing) sets.push(res.set)
+    }
+    if (sets.length > 0) exercises.push({ ...e, sets })
+  }
+  return { ...workout, exercises }
+}
+
+/** Σ weight × reps over done working/failure sets, ×2 for per-hand exercises. KG. */
+export function workoutVolumeKg(workout: Workout, exercisesById: Map<string, Exercise>): number {
+  let total = 0
+  for (const e of workout.exercises) {
+    const ex = exercisesById.get(e.exerciseId)
+    if (!ex || (ex.kind !== 'weight_reps' && ex.kind !== 'bodyweight_reps')) continue
+    const mult = ex.perHand ? 2 : 1
+    for (const s of e.sets) {
+      if (!s.done || !isWorkingSet(s)) continue
+      if (!(s.weightKg != null && s.weightKg > 0) || !(s.reps != null && s.reps > 0)) continue
+      total += s.weightKg * s.reps * mult
+    }
+  }
+  return total
+}
+
+export interface WorkoutSummary {
+  durationMs: number
+  sets: number
+  volumeKg: number
+}
+
+export function summarizeWorkout(workout: Workout, exercisesById: Map<string, Exercise>): WorkoutSummary {
+  return {
+    durationMs: Math.max(0, (workout.endedAt ?? workout.startedAt) - workout.startedAt),
+    sets: countDoneSets(workout),
+    volumeKg: workoutVolumeKg(workout, exercisesById),
+  }
+}
+
+// ---------- building / editing ----------
+
+/** Sets or clears (removes the key) a notes field. */
+export function withNotes<T extends { notes?: string }>(obj: T, notes: string | undefined): T {
+  const next = { ...obj }
+  if (notes) next.notes = notes
+  else delete next.notes
+  return next
+}
+
+export function emptySet(type: SetType = 'working'): WorkoutSet {
+  return { id: newId(), type, done: false }
+}
+
+export function effectiveTarget(entry: WorkoutExercise, settings: Settings, kind: ExerciseKind): ProgressionTarget {
+  if (entry.target) return entry.target
+  return {
+    sets: kind === 'distance' ? 1 : settings.defaultSets,
+    repMin: settings.defaultRepMin,
+    repMax: settings.defaultRepMax,
+    ...(kind === 'duration' ? { targetSeconds: 60 } : {}),
+  }
+}
+
+/** New entry from "Add exercise": settings defaults, N empty working sets (1 for distance). */
+export function newEntry(exercise: Exercise, settings: Settings): WorkoutExercise {
+  const sets = exercise.kind === 'distance' ? 1 : Math.max(1, settings.defaultSets)
+  return {
+    id: newId(),
+    exerciseId: exercise.id,
+    target: {
+      sets,
+      repMin: settings.defaultRepMin,
+      repMax: settings.defaultRepMax,
+      ...(exercise.kind === 'duration' ? { targetSeconds: 60 } : {}),
+    },
+    sets: Array.from({ length: sets }, () => emptySet()),
+  }
+}
+
+/** "+ Add set": copies the last set's values (not done). */
+export function addSet(entry: WorkoutExercise): WorkoutExercise {
+  const last = entry.sets[entry.sets.length - 1]
+  const next: WorkoutSet = last
+    ? {
+        id: newId(),
+        type: last.type === 'failure' ? 'working' : last.type,
+        done: false,
+        ...(last.weightKg != null ? { weightKg: last.weightKg } : {}),
+        ...(last.reps != null ? { reps: last.reps } : {}),
+        ...(last.seconds != null ? { seconds: last.seconds } : {}),
+        ...(last.meters != null ? { meters: last.meters } : {}),
+      }
+    : emptySet()
+  return { ...entry, sets: [...entry.sets, next] }
+}
+
+/** Swap the exercise; keep the sets, but clear their values if the kind changed. */
+export function swapExercise(entry: WorkoutExercise, from: ExerciseKind, to: Exercise): WorkoutExercise {
+  const sets = from === to.kind ? entry.sets : entry.sets.map((s) => ({ id: s.id, type: s.type, done: false }))
+  return { ...entry, exerciseId: to.id, sets }
+}
+
+export function moveEntry(workout: Workout, entryId: string, dir: -1 | 1): Workout {
+  const i = workout.exercises.findIndex((e) => e.id === entryId)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= workout.exercises.length) return workout
+  const exercises = [...workout.exercises]
+  ;[exercises[i], exercises[j]] = [exercises[j], exercises[i]]
+  return { ...workout, exercises }
+}
+
+export function mapEntry(workout: Workout, entryId: string, fn: (e: WorkoutExercise) => WorkoutExercise): Workout {
+  return { ...workout, exercises: workout.exercises.map((e) => (e.id === entryId ? fn(e) : e)) }
+}
+
+export function mapSet(workout: Workout, entryId: string, setId: string, fn: (s: WorkoutSet) => WorkoutSet): Workout {
+  return mapEntry(workout, entryId, (e) => ({ ...e, sets: e.sets.map((s) => (s.id === setId ? fn(s) : s)) }))
+}
+
+export function removeEntry(workout: Workout, entryId: string): Workout {
+  return { ...workout, exercises: workout.exercises.filter((e) => e.id !== entryId) }
+}
+
+export function removeSet(workout: Workout, entryId: string, setId: string): Workout {
+  return mapEntry(workout, entryId, (e) => ({ ...e, sets: e.sets.filter((s) => s.id !== setId) }))
+}
+
+// ---------- formatting / parsing ----------
+
+const MINUS = '−'
+
+export function fmtWeight(kg: number, unit: Unit): string {
+  const v = displayWeight(kg, unit)
+  return v < 0 ? `${MINUS}${formatNumber(-v)}` : formatNumber(v)
+}
+
+/** Signed weight for bodyweight exercises: "+10", "−10", "BW". */
+export function fmtAddedWeight(kg: number | undefined, unit: Unit): string {
+  if (kg == null || displayWeight(kg, unit) === 0) return 'BW'
+  return kg > 0 ? `+${fmtWeight(kg, unit)}` : fmtWeight(kg, unit)
+}
+
+/** Compact "previous" text for a set row. Units are in the column headers, except for distance. */
+export function formatPrevious(set: WorkoutSet | undefined, kind: ExerciseKind, unit: Unit): string {
+  if (!set) return '—'
+  const reps = set.reps != null ? String(set.reps) : '?'
+  switch (kind) {
+    case 'weight_reps':
+      return `${set.weightKg != null ? fmtWeight(set.weightKg, unit) : '?'} × ${reps}`
+    case 'bodyweight_reps':
+      return `${fmtAddedWeight(set.weightKg, unit)} × ${reps}`
+    case 'duration': {
+      const t = set.seconds != null ? formatDuration(set.seconds) : '?'
+      return set.weightKg ? `${t} ${fmtAddedWeight(set.weightKg, unit)}` : t
+    }
+    case 'distance': {
+      const d = set.meters != null ? `${formatNumber(metersToDisplay(set.meters, unit))} ${distanceUnit(unit)}` : '?'
+      return set.seconds != null ? `${d} · ${formatDuration(set.seconds)}` : d
+    }
+  }
+}
+
+/** "3 × 5–10", "3 × 0:45", "1 set". */
+export function targetLine(target: ProgressionTarget, kind: ExerciseKind): string {
+  const rpe = target.targetRpe != null ? ` @ RPE ${target.targetRpe}` : ''
+  if (kind === 'distance') return `${target.sets} ${target.sets === 1 ? 'set' : 'sets'}`
+  if (kind === 'duration') return `${target.sets} × ${formatDuration(target.targetSeconds ?? 60)}${rpe}`
+  const reps = target.repMin === target.repMax ? `${target.repMin}` : `${target.repMin}–${target.repMax}`
+  return `${target.sets} × ${reps}${rpe}`
+}
+
+/**
+ * Parses a time typed on a number pad. "1:15" → 75, "1:02:05" → 3725.
+ * Digits only work like a timer: the last two digits are seconds ("115" → 75, "45" → 45, "2000" → 1200).
+ * Returns null for text that isn't a time (yet).
+ */
+export function parseTime(text: string): number | null {
+  const t = text.trim()
+  if (t === '') return null
+  if (t.includes(':')) {
+    const parts = t.split(':')
+    if (parts.length > 3 || parts.some((p) => !/^\d*$/.test(p))) return null
+    return parts.reduce((acc, p) => acc * 60 + (p === '' ? 0 : Number(p)), 0)
+  }
+  if (!/^\d+$/.test(t)) return null
+  if (t.length <= 2) return Number(t)
+  return Number(t.slice(0, -2)) * 60 + Number(t.slice(-2))
+}
+
+/** Decimal number typed by the user ("62,5" ok). Null while incomplete/invalid ("-", "1.2.3"). */
+export function parseDecimal(text: string): number | null {
+  const t = text.trim().replace(',', '.').replace(MINUS, '-')
+  if (t === '' || t === '-' || t === '.' || t === '-.') return null
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
+export function parseInteger(text: string): number | null {
+  const t = text.trim()
+  return /^\d+$/.test(t) ? Number(t) : null
+}
+
+// ---------- summary ----------
+
+export const PR_LABEL: Record<PRKind, string> = {
+  weight: 'Heaviest weight',
+  e1rm: 'Best est. 1RM',
+  reps: 'Most reps',
+  volume: 'Most volume',
+  duration: 'Longest hold',
+  distance: 'Longest distance',
+  pace: 'Fastest pace',
+}
+
+const SEC_PER_KM_TO_PER_MI = 1.609344
+
+export function formatPRValue(kind: PRKind, value: number, unit: Unit): string {
+  switch (kind) {
+    case 'weight':
+    case 'e1rm':
+      return formatWeight(value, unit)
+    case 'volume':
+      return formatVolume(value, unit)
+    case 'reps':
+      return `${value} reps`
+    case 'duration':
+      return formatDuration(value)
+    case 'distance':
+      return formatDistance(value, unit)
+    case 'pace':
+      return unit === 'kg' ? `${formatDuration(value)} /km` : `${formatDuration(value * SEC_PER_KM_TO_PER_MI)} /mi`
+  }
+}
+
+export function formatVolume(kg: number, unit: Unit): string {
+  return `${Math.round(displayWeight(kg, unit)).toLocaleString()} ${unit}`
+}
+
+// ---------- dates (edit mode) ----------
+
+/** ms → value for <input type="datetime-local"> in local time. */
+export function toLocalInputValue(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+export function fromLocalInputValue(value: string): number | null {
+  if (!value) return null
+  const ms = new Date(value).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
