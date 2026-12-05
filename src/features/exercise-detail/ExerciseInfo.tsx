@@ -17,6 +17,8 @@ export function ExerciseInfo({ exercise }: { exercise: Exercise }) {
   /** null = not loaded yet. */
   const [instructions, setInstructions] = useState<string[] | null>(null)
   const images = exercise.images?.slice(0, 2) ?? []
+  const [failedImages, setFailedImages] = useState<string[]>([])
+  const visibleImages = images.map((src, index) => ({ src, index })).filter(({ src }) => !failedImages.includes(src))
 
   useEffect(() => {
     if (!open || instructions !== null) return
@@ -57,17 +59,17 @@ export function ExerciseInfo({ exercise }: { exercise: Exercise }) {
         </p>
       )}
 
-      {images.length > 0 && (
+      {visibleImages.length > 0 && (
         <div className="grid grid-cols-2 gap-2">
-          {images.map((src, i) => (
+          {visibleImages.map(({ src, index }) => (
             <img
               key={src}
               src={src}
-              alt={`${exercise.name}, position ${i + 1}`}
+              alt={`${exercise.name}, position ${index + 1}`}
               loading="lazy"
               decoding="async"
               className="aspect-[4/3] w-full rounded-lg bg-surface-2 object-cover"
-              onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
+              onError={() => setFailedImages((failed) => (failed.includes(src) ? failed : [...failed, src]))}
             />
           ))}
         </div>

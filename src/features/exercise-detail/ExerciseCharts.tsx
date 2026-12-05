@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
 import { Card } from '../../components/ui'
 import type { ExerciseTrendPoint } from '../../domain/analytics'
-import type { Exercise, Unit } from '../../domain/types'
+import type { Exercise, ExerciseGoal, Unit } from '../../domain/types'
+import { displayWeight } from '../../domain/units'
 import { formatDate, formatShortDate } from '../history/format'
+import { goalTargetE1rm } from './goal'
 import { chartGroups, type ChartGroup, type Metric } from './metrics'
 import { Segmented } from './Segmented'
 
@@ -28,10 +30,24 @@ interface Datum {
   point: ExerciseTrendPoint
 }
 
-export function ExerciseCharts({ exercise, unit, points }: { exercise: Exercise; unit: Unit; points: ExerciseTrendPoint[] }) {
+export function ExerciseCharts({
+  exercise,
+  unit,
+  points,
+  goal,
+}: {
+  exercise: Exercise
+  unit: Unit
+  points: ExerciseTrendPoint[]
+  goal?: ExerciseGoal
+}) {
   const [range, setRange] = useState<RangeKey>('3M')
   const [now] = useState(() => Date.now())
   const groups = useMemo(() => chartGroups(exercise, unit, points), [exercise, unit, points])
+  const goalE1rm = useMemo(
+    () => (goal && exercise.kind === 'weight_reps' ? displayWeight(goalTargetE1rm(goal), unit) : undefined),
+    [goal, exercise.kind, unit],
+  )
   const inRange = useMemo(() => {
     const days = RANGES.find((r) => r.value === range)!.days
     if (days === Infinity) return points
@@ -55,13 +71,13 @@ export function ExerciseCharts({ exercise, unit, points }: { exercise: Exercise;
         <Segmented ariaLabel="Chart range" options={RANGES.map((r) => ({ value: r.value, label: r.label }))} value={range} onChange={setRange} />
       </div>
       {groups.map((g) => (
-        <ChartCard key={g.key} group={g} data={inRange} />
+        <ChartCard key={g.key} group={g} data={inRange} goalE1rm={g.key === 'strength' ? goalE1rm : undefined} />
       ))}
     </section>
   )
 }
 
-function ChartCard({ group, data: points }: { group: ChartGroup; data: ExerciseTrendPoint[] }) {
+function ChartCard({ group, data: points, goalE1rm }: { group: ChartGroup; data: ExerciseTrendPoint[]; goalE1rm?: number }) {
   const [metricKey, setMetricKey] = useState(group.metrics[0].key)
   const metric = group.metrics.find((m) => m.key === metricKey) ?? group.metrics[0]
   const data = useMemo<Datum[]>(
@@ -72,6 +88,7 @@ function ChartCard({ group, data: points }: { group: ChartGroup; data: ExerciseT
       }),
     [points, metric],
   )
+  const reference = metric.key === 'e1rm' ? goalE1rm : undefined
   const last = data[data.length - 1]
   const delta = data.length >= 2 ? last.value - data[0].value : undefined
   const improved = delta != null && (metric.lowerIsBetter ? delta < 0 : delta > 0)
@@ -98,7 +115,7 @@ function ChartCard({ group, data: points }: { group: ChartGroup; data: ExerciseT
             )}
           </div>
           <div className="mt-2 -ml-1">
-            <TrendChart type={group.type} metric={metric} data={data} />
+            <TrendChart type={group.type} metric={metric} data={data} reference={reference} />
           </div>
         </>
       ) : (
@@ -115,9 +132,25 @@ const axisProps = {
   axisLine: false,
 } as const
 
-function TrendChart({ type, metric, data }: { type: 'line' | 'bar'; metric: Metric; data: Datum[] }) {
+function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; metric: Metric; data: Datum[]; reference?: number }) {
   const style = { width: '100%', height: 190 }
   const margin = { top: 6, right: 10, bottom: 0, left: 0 }
+  // Make sure a goal line above/below the session data still fits in the plot.
+  const yDomain: [number | 'auto', number | 'auto'] = useMemo(() => {
+    if (reference == null || data.length === 0) return ['auto', 'auto']
+    let min = reference
+    let max = reference
+    for (const d of data) {
+      if (d.value < min) min = d.value
+      if (d.value > max) max = d.value
+    }
+    if (min === max) {
+      min -= 1
+      max += 1
+    }
+    const pad = (max - min) * 0.06
+    return [min - pad, max + pad]
+  }, [data, reference])
   const tooltip = (
     <Tooltip
       cursor={type === 'bar' ? { fill: GRID, fillOpacity: 0.35 } : { stroke: GRID }}
@@ -130,7 +163,7 @@ function TrendChart({ type, metric, data }: { type: 'line' | 'bar'; metric: Metr
       {...axisProps}
       width={44}
       tickFormatter={metric.axis}
-      domain={type === 'bar' ? [0, 'auto'] : ['auto', 'auto']}
+      domain={type === 'bar' ? [0, 'auto'] : yDomain}
       reversed={metric.lowerIsBetter}
       allowDecimals
       tickCount={5}
@@ -174,6 +207,16 @@ function TrendChart({ type, metric, data }: { type: 'line' | 'bar'; metric: Metr
       />
       {yAxis}
       {tooltip}
+      {reference != null && (
+        <ReferenceLine
+          y={reference}
+          stroke={MUTED}
+          strokeWidth={1.5}
+          strokeDasharray="4 4"
+          ifOverflow="extendDomain"
+          label={{ value: 'Goal e1RM', position: 'insideTopRight', fill: MUTED, fontSize: 10 }}
+        />
+      )}
       <Line
         dataKey="value"
         type="monotone"

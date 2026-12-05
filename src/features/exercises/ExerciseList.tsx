@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Exercise } from '../../domain/types'
+import { ExerciseThumb } from './ExerciseThumb'
 import { exerciseSubtitle } from './labels'
 
 const PAGE = 60
@@ -17,13 +18,16 @@ export function CustomBadge() {
 
 function RowContent({ exercise }: { exercise: Exercise }) {
   return (
-    <>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate">{exercise.name}</span>
-        {exercise.isCustom && <CustomBadge />}
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <ExerciseThumb exercise={exercise} />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{exercise.name}</span>
+          {exercise.isCustom && <CustomBadge />}
+        </div>
+        <div className="truncate text-xs text-muted">{exerciseSubtitle(exercise)}</div>
       </div>
-      <div className="truncate text-xs text-muted">{exerciseSubtitle(exercise)}</div>
-    </>
+    </div>
   )
 }
 
@@ -62,7 +66,7 @@ export function ExerciseList({
   }, [hasMore, limit])
 
   const visible = exercises.slice(0, limit)
-  const rowClass = 'block min-w-0 flex-1 px-4 py-2.5 text-left transition-colors active:bg-surface-2'
+  const rowClass = 'flex min-w-0 flex-1 items-center px-4 py-2.5 text-left transition-colors active:bg-surface-2'
 
   return (
     <ul>
@@ -76,7 +80,11 @@ export function ExerciseList({
                 {letter}
               </li>
             )}
-            <li className="flex min-h-14 items-center border-b border-border/40">
+            <li
+              className="flex min-h-14 items-center border-b border-border/40"
+              // Fixed 64 px rows: skip off-screen layout/paint work while the long library scrolls.
+              style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}
+            >
               {linkTo ? (
                 <Link to={linkTo(e)} className={rowClass}>
                   <RowContent exercise={e} />
