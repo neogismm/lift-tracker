@@ -1,6 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createTestUser, invite, signInAs, removeTestUsers, db, closeDb, applyOps, pull, findRow, workoutDoc, settingsDoc, type TestUser } from './helpers'
+import {
+  anonClient,
+  createTestUser,
+  signInAs,
+  removeTestUsers,
+  db,
+  closeDb,
+  applyOps,
+  pull,
+  findRow,
+  workoutDoc,
+  settingsDoc,
+  type TestUser,
+} from './helpers'
 
 const users: TestUser[] = []
 let alice: TestUser
@@ -12,8 +25,6 @@ beforeAll(async () => {
   alice = await createTestUser('db-rls-alice')
   bob = await createTestUser('db-rls-bob')
   users.push(alice, bob)
-  await invite(alice)
-  await invite(bob)
   aliceClient = await signInAs(alice)
   bobClient = await signInAs(bob)
 })
@@ -23,8 +34,8 @@ afterAll(async () => {
   await closeDb()
 })
 
-describe('row level security and invites', () => {
-  it('isolates two users', async () => {
+describe('per-user isolation', () => {
+  it('lets any signed-in user write and pull their own documents', async () => {
     const aKey = `a-only-${randomUUID()}`
     const bKey = `b-only-${randomUUID()}`
     await applyOps(aliceClient, [{ type: 'set', collection: 'workouts', key: aKey, data: workoutDoc(aKey) }])
@@ -43,48 +54,44 @@ describe('row level security and invites', () => {
     expect(leaked).toEqual([])
   })
 
-  it('denies uninvited accounts (42501) and hides their own rows', async () => {
-    const carol = await createTestUser('db-rls-carol')
-    users.push(carol)
-    const client = await signInAs(carol)
-    const key = `carol-${randomUUID()}`
+  it("cannot read or change another user's rows through the tables", async () => {
+    const key = `protected-${randomUUID()}`
+    await applyOps(aliceClient, [
+      { type: 'set', collection: 'workouts', key, data: workoutDoc(key, { name: 'alice original' }) },
+    ])
 
-    // A row exists for Carol, inserted with the admin connection, but RLS must hide it.
-    await db()`
-      insert into public.workouts (user_id, id, data, updated_at)
-      values (${carol.id}, ${key}, ${db().json(workoutDoc(key))}, ${Date.now()})
+    // Bob's direct update matches no row, so it changes nothing and reports no error.
+    const update = await bobClient.from('workouts').update({ data: { hacked: true } }).eq('id', key).select('id')
+    expect(update.error).toBeNull()
+    expect(update.data).toEqual([])
+
+    // Bob cannot insert a row owned by Alice: the policy's WITH CHECK rejects it.
+    const insert = await bobClient
+      .from('workouts')
+      .insert({ user_id: alice.id, id: `hack-${randomUUID()}`, data: workoutDoc('hack'), updated_at: Date.now() })
+    expect(insert.error?.code).toBe('42501')
+
+    const [stored] = await db()`
+      select data from public.workouts where user_id = ${alice.id} and id = ${key}
     `
-    const { data: visible, error: selectError } = await client.from('workouts').select('id')
-    expect(selectError).toBeNull()
-    expect(visible).toEqual([])
+    expect(stored.data.name).toBe('alice original')
+    expect(stored.data).not.toHaveProperty('hacked')
+  })
 
-    const write = await client.rpc('apply_ops', {
+  it('rejects anon calls to apply_ops and pull_changes with 42501', async () => {
+    const anon = anonClient()
+    const key = `anon-${randomUUID()}`
+
+    const write = await anon.rpc('apply_ops', {
       ops: [{ type: 'set', collection: 'workouts', key, data: workoutDoc(key) }],
     })
     expect(write.error?.code).toBe('42501')
 
-    const read = await client.rpc('pull_changes', { since: null })
+    const read = await anon.rpc('pull_changes', { since: null })
     expect(read.error?.code).toBe('42501')
-  })
 
-  it('matches invite emails case-insensitively', async () => {
-    const claims = JSON.stringify({ email: alice.email.toUpperCase() })
-    const allowed = await db().begin(async (tx) => {
-      await tx.unsafe('set local role authenticated')
-      await tx`select set_config('request.jwt.claims', ${claims}, true)`
-      const [row] = await tx`select public.is_allowed() as allowed`
-      return row.allowed as boolean
-    })
-    expect(allowed).toBe(true)
-
-    const stranger = JSON.stringify({ email: `Not-Invited-${randomUUID()}@Example.Test` })
-    const denied = await db().begin(async (tx) => {
-      await tx.unsafe('set local role authenticated')
-      await tx`select set_config('request.jwt.claims', ${stranger}, true)`
-      const [row] = await tx`select public.is_allowed() as allowed`
-      return row.allowed as boolean
-    })
-    expect(denied).toBe(false)
+    const [{ count }] = await db()`select count(*)::int as count from public.workouts where id = ${key}`
+    expect(count).toBe(0)
   })
 })
 
@@ -156,6 +163,26 @@ describe('apply_ops', () => {
     settings = findRow(await pull(aliceClient), 'meta', 'settings')
     expect(settings?.data.weeklyTarget).toBe(4)
     expect(settings?.data.updatedAt).toBe(2_000)
+  })
+
+  it('rejects a document over 256 KB with 22023 and writes nothing', async () => {
+    const smallKey = `small-${randomUUID()}`
+    const bigKey = `big-${randomUUID()}`
+    const oversized = { ...workoutDoc(bigKey), notes: 'x'.repeat(300_000) }
+
+    const { error } = await aliceClient.rpc('apply_ops', {
+      ops: [
+        { type: 'set', collection: 'workouts', key: smallKey, data: workoutDoc(smallKey) },
+        { type: 'set', collection: 'workouts', key: bigKey, data: oversized },
+      ],
+    })
+    expect(error?.code).toBe('22023')
+
+    // The whole call is one transaction: neither the oversized document nor the valid one landed.
+    const rows = await db()`
+      select id from public.workouts where user_id = ${alice.id} and id in (${smallKey}, ${bigKey})
+    `
+    expect(rows).toEqual([])
   })
 })
 

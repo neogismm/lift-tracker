@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lift Tracker database CLI — inspect, invite, export and import without the Supabase dashboard.
+// Lift Tracker database CLI — inspect, export and import without the Supabase dashboard.
 // Docs: docs/database.md. Run `npm run db -- --help`.
 //
 // Connection: DATABASE_URL from the environment or a gitignored .env.db in the repo root. Never
@@ -19,9 +19,7 @@ Commands:
   sql "<query>" [--json]        Run SQL. Pretty table by default, JSON with --json.
   sql-file <path>               Apply a SQL file in a transaction (e.g. the generated
                                  exercise-library migration).
-  users [--json]                Auth accounts with invite status and workout counts.
-  invite <email> [note]         Add an email to the invite list (idempotent).
-  uninvite <email>              Remove an email from the invite list.
+  users [--json]                Auth accounts with workout counts.
   export <email> [file]         Write the app's ExportData v1 JSON (Settings → Import can read it).
   import <email> <file> --yes   Validate an export and REPLACE that user's data with it.
                                  Without --yes it only prints what would change.
@@ -38,8 +36,7 @@ Connection:
 
 Examples:
   npm run db -- users
-  npm run db -- invite friend@example.com "Sam"
-  npm run db -- sql "select email, invited from reporting.users order by email"
+  npm run db -- sql "select email, last_sign_in_at from reporting.users order by email"
   npm run db -- export me@example.com backup.json
   npm run db -- import me@example.com backup.json --yes
 
@@ -140,33 +137,12 @@ async function cmdUsers(sql, _positional, flags) {
       u.id as user_id,
       u.created_at,
       u.last_sign_in_at,
-      (a.email is not null) as invited,
       (select count(*)::int from public.workouts w where w.user_id = u.id and not w.deleted) as workouts
     from auth.users u
-    left join public.allowed_users a on a.email = lower(u.email)
     order by u.email nulls last
   `
   if (flags.has('--json')) printJson(rows)
-  else printTable(rows, ['email', 'user_id', 'created_at', 'last_sign_in_at', 'invited', 'workouts'])
-}
-
-async function cmdInvite(sql, positional) {
-  const email = requireEmail(positional[0])
-  const note = positional.slice(1).join(' ').trim() || null
-  const [row] = await sql`
-    insert into public.allowed_users (email, note)
-    values (${email}, ${note})
-    on conflict (email) do update
-      set note = coalesce(excluded.note, public.allowed_users.note)
-    returning email, note, (xmax = 0) as inserted
-  `
-  console.log(`${row.inserted ? 'Invited' : 'Updated invite for'} ${row.email}${row.note ? ` (${row.note})` : ''}`)
-}
-
-async function cmdUninvite(sql, positional) {
-  const email = requireEmail(positional[0])
-  const rows = await sql`delete from public.allowed_users where email = ${email} returning email`
-  console.log(rows.length ? `Uninvited ${rows[0].email}` : `${email} was not on the invite list`)
+  else printTable(rows, ['email', 'user_id', 'created_at', 'last_sign_in_at', 'workouts'])
 }
 
 async function cmdExport(sql, positional) {
@@ -305,8 +281,6 @@ async function main() {
     sql: cmdSql,
     'sql-file': cmdSqlFile,
     users: cmdUsers,
-    invite: cmdInvite,
-    uninvite: cmdUninvite,
     export: cmdExport,
     import: cmdImport,
   }

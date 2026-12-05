@@ -11,7 +11,6 @@ import {
   closeDb,
   createTestUser,
   db,
-  invite,
   removeTestUsers,
   seedOps,
   signInAs,
@@ -41,8 +40,6 @@ beforeAll(async () => {
   alice = await createTestUser('db-cli-alice')
   bob = await createTestUser('db-cli-bob')
   users.push(alice, bob)
-  await invite(alice)
-  await invite(bob)
   const client = await signInAs(alice)
   const { stale } = await applyOps(client, seedOps())
   expect(stale).toEqual([])
@@ -58,6 +55,17 @@ afterAll(async () => {
 })
 
 describe('db CLI', () => {
+  it('lists accounts with sign-in state and workout counts', () => {
+    const result = runCli(['users', '--json'])
+    expect(result.status, result.stderr).toBe(0)
+
+    const rows = JSON.parse(result.stdout) as Array<Record<string, unknown>>
+    const row = rows.find((account) => account.email === alice.email)
+    expect(row).toBeDefined()
+    expect(Object.keys(row as object)).toEqual(['email', 'user_id', 'created_at', 'last_sign_in_at', 'workouts'])
+    expect(row?.workouts).toBe(1)
+  })
+
   it('exports the app ExportData v1 format', () => {
     const result = runCli(['export', alice.email, exportFile])
     expect(result.status, result.stderr).toBe(0)

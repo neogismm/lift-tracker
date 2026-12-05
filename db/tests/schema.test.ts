@@ -9,7 +9,6 @@ import {
   customExerciseDoc,
   db,
   exerciseMetaDoc,
-  invite,
   removeTestUsers,
   routineDoc,
   signInAs,
@@ -29,7 +28,6 @@ const goneBodyweightDate = '2026-11-30'
 beforeAll(async () => {
   user = await createTestUser('db-schema')
   users.push(user)
-  await invite(user, 'reporting test')
   client = await signInAs(user)
 
   const now = Date.now()
@@ -135,7 +133,22 @@ describe('reporting views', () => {
     expect(Number(meta.step_kg)).toBe(2.5)
 
     const [reportingUser] = await db()`select * from reporting.users where user_id = ${user.id}`
-    expect(reportingUser.invited).toBe(true)
+    expect(reportingUser.email).toBe(user.email)
+    expect(reportingUser.last_sign_in_at).toBeTruthy()
+  })
+
+  it('lists accounts with identity and sign-in timestamps only', async () => {
+    const columns = await db()`
+      select column_name from information_schema.columns
+      where table_schema = 'reporting' and table_name = 'users'
+      order by ordinal_position
+    `
+    expect(columns.map((column) => column.column_name)).toEqual([
+      'user_id',
+      'email',
+      'created_at',
+      'last_sign_in_at',
+    ])
   })
 
   it('is populated with the bundled exercise library', async () => {
@@ -151,15 +164,6 @@ describe('reporting views', () => {
 })
 
 describe('API exposure', () => {
-  it('does not expose allowed_users to anon or authenticated', async () => {
-    const anon = anonClient()
-    const anonResult = await anon.from('allowed_users').select('*')
-    expect(anonResult.error?.code).toBe('42501')
-
-    const authedResult = await client.from('allowed_users').select('*')
-    expect(authedResult.error?.code).toBe('42501')
-  })
-
   it('does not expose the reporting schema to anon or authenticated', async () => {
     const anon = anonClient()
     const anonResult = await anon.schema('reporting').from('workouts').select('*')
@@ -176,8 +180,7 @@ describe('API exposure', () => {
         has_schema_privilege('authenticated', 'reporting', 'usage') as auth_schema,
         has_table_privilege('anon', 'reporting.workouts', 'select') as anon_select,
         has_table_privilege('authenticated', 'reporting.sets', 'select') as auth_select,
-        has_table_privilege('authenticated', 'reporting.workouts', 'insert') as auth_insert,
-        has_table_privilege('authenticated', 'public.allowed_users', 'select') as auth_allowed
+        has_table_privilege('authenticated', 'reporting.workouts', 'insert') as auth_insert
     `
     expect(privileges).toEqual({
       anon_schema: false,
@@ -185,7 +188,6 @@ describe('API exposure', () => {
       anon_select: false,
       auth_select: false,
       auth_insert: false,
-      auth_allowed: false,
     })
   })
 
