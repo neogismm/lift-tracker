@@ -1,5 +1,5 @@
 // Exercise picker sheet: search, muscle/equipment filters, recent exercises, create-custom shortcut.
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useExercises, useWorkouts } from '../data/hooks'
 import { CustomExerciseForm } from '../features/exercises/CustomExerciseForm'
 import { ExerciseList } from '../features/exercises/ExerciseList'
@@ -47,6 +47,17 @@ function PickerSheet({ open, onClose, onSelect, title = 'Add exercise', initialF
   )
 }
 
+/** Nearest ancestor that scrolls vertically — the Sheet body, or the page. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  let node = el?.parentElement ?? null
+  while (node) {
+    const overflowY = getComputedStyle(node).overflowY
+    if (overflowY === 'auto' || overflowY === 'scroll') return node
+    node = node.parentElement
+  }
+  return null
+}
+
 function CreateRow({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-accent active:bg-surface-2" onClick={onClick}>
@@ -83,10 +94,27 @@ function PickerBody({
   const active = isFilterActive(deferred)
   const query = filter.query.trim()
   const listKey = JSON.stringify(deferred)
+  const barRef = useRef<HTMLDivElement>(null)
+  const resultsRef = useRef<HTMLElement>(null)
+
+  // A shorter result list must not stay scrolled away: if its top is above the sticky search, go back up.
+  // The first run is skipped so reopening the sheet doesn't fight the scroll position.
+  const prevKey = useRef(listKey)
+  useEffect(() => {
+    if (prevKey.current === listKey) return
+    prevKey.current = listKey
+    const bar = barRef.current
+    const results = resultsRef.current
+    if (!bar || !results) return
+    const scroller = scrollParent(bar)
+    if (!scroller || scroller.scrollTop === 0) return
+    if (results.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom) return
+    scroller.scrollTop = 0
+  }, [listKey])
 
   return (
     <>
-      <div className="sticky top-0 z-10 border-b border-border/60 bg-surface px-4 py-3">
+      <div ref={barRef} className="sticky top-0 z-10 border-b border-border/60 bg-surface px-4 py-3">
         <FilterBar value={filter} onChange={setFilter} autoFocus />
       </div>
 
@@ -99,7 +127,7 @@ function PickerBody({
 
       {!query && <CreateRow label="Create custom exercise" onClick={() => onCreate('')} />}
 
-      <section aria-label="Exercises">
+      <section ref={resultsRef} aria-label="Exercises">
         {!active && (
           <h2 className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted">All exercises</h2>
         )}

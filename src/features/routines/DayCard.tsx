@@ -90,12 +90,16 @@ export function DayCard({
         </button>
         <input
           aria-label={`Day ${index + 1} name`}
+          enterKeyHint="done"
           className="h-10 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-base font-semibold text-text placeholder:text-muted focus:border-accent focus:bg-surface-2 focus:outline-none"
           placeholder={`Day ${index + 1}`}
           value={name}
           onChange={(e) => {
             setName(e.target.value)
             dispatch({ type: 'renameDay', dayId: day.id, name: e.target.value })
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
           }}
         />
         <IconButton label="Move day up" disabled={index === 0} onClick={() => dispatch({ type: 'moveDay', dayId: day.id, delta: -1 })}>

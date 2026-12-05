@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { AuthGate } from './auth/AuthGate'
+import { installVisualViewport } from './components/useVisualViewport'
 import { store, usingCloud } from './data'
 import './index.css'
 import { appUpdater } from './update'
@@ -14,6 +15,9 @@ if (import.meta.env.DEV && !usingCloud && new URLSearchParams(location.search).h
   await store.replaceAll(demoData())
   history.replaceState(null, '', location.pathname)
 }
+
+// Fixed UI (sheets, tab bar, toast) follows the on-screen keyboard via <html> CSS vars.
+installVisualViewport()
 
 const root = createRoot(document.getElementById('root')!)
 

@@ -133,6 +133,24 @@ describe('Workout logger', () => {
     ])
   })
 
+  it('moves from weight to reps on Enter without ticking the set', async () => {
+    const w = startPush()
+    await open(w.id)
+    const weight = screen.getAllByLabelText('Weight (kg)')[0]
+    expect(weight.getAttribute('enterkeyhint')).toBe('next')
+    fireEvent.focus(weight)
+    fireEvent.keyDown(weight, { key: 'Enter' })
+
+    const reps = screen.getAllByLabelText('Reps')[0]
+    expect(document.activeElement).toBe(reps)
+    expect(reps.getAttribute('enterkeyhint')).toBe('done')
+
+    // The last field dismisses the keyboard, and the set still needs its tick.
+    fireEvent.keyDown(reps, { key: 'Enter' })
+    expect(document.activeElement).not.toBe(reps)
+    expect(saved(w.id).exercises[0].sets[0].done).toBe(false)
+  })
+
   it('focuses the first field when there is nothing to copy', async () => {
     const w: Workout = {
       id: 'live-2',

@@ -148,6 +148,13 @@ export function CustomExerciseForm({
             placeholder="e.g. Cable Y-Raise"
             value={draft.name}
             onChange={(e) => setName(e.target.value)}
+            // Enter dismisses the keyboard; the Create/Save button submits.
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                e.currentTarget.blur()
+              }
+            }}
             aria-invalid={!trimmed}
           />
           {duplicate && (

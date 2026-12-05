@@ -67,6 +67,30 @@ describe('ExercisePicker', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('dismisses the keyboard when the search key is pressed', async () => {
+    render(<ExercisePicker open onClose={() => {}} onSelect={() => {}} />)
+    const input = screen.getByLabelText('Search exercises') as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(document.activeElement).not.toBe(input)
+  })
+
+  it('keeps focus in the search after clearing it', async () => {
+    render(<ExercisePicker open onClose={() => {}} onSelect={() => {}} />)
+    search('rdl')
+    await flush()
+    const input = screen.getByLabelText('Search exercises') as HTMLInputElement
+    const clear = screen.getByRole('button', { name: 'Clear search' })
+    // A browser may blur on pointerdown; Clear must not take focus and must put it back in the field.
+    input.focus()
+    expect(fireEvent.mouseDown(clear)).toBe(false)
+    input.blur()
+    fireEvent.click(clear)
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+  })
+
   it('combines filters with search', async () => {
     render(<ExercisePicker open onClose={() => {}} onSelect={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
@@ -120,6 +144,19 @@ describe('CustomExerciseForm', () => {
     const saved = store.getSnapshot().customExercises
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ id: 'custom:abc', name: 'Sandbag Press', createdAt: 1 })
+  })
+
+  it('does not create when Enter is pressed in the name field', async () => {
+    await resetStore()
+    const onSaved = vi.fn()
+    render(<CustomExerciseForm initialName="Cable Y-Raise" onSaved={onSaved} onCancel={() => {}} />)
+    const name = screen.getByDisplayValue('Cable Y-Raise')
+    fireEvent.focus(name)
+    // Enter is cancelled (no implicit form submit) and just drops the keyboard.
+    expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(false)
+    expect(document.activeElement).not.toBe(name)
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(store.getSnapshot().customExercises).toHaveLength(0)
   })
 
   it('confirms delete, warns about routines and removes it from them', async () => {

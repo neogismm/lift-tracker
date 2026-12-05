@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { visibleViewport } from '../../components/useVisualViewport'
 import { getSetRow } from './setRowRegistry'
 
 /** Sticky header height (incl. safe area) that must stay clear above the revealed row. */
@@ -21,14 +22,15 @@ export function useRevealSet() {
     const el = getSetRow(setId)
     if (!el) return
     const rect = el.getBoundingClientRect()
-    const viewport = window.innerHeight || document.documentElement.clientHeight || 0
+    const view = visibleViewport()
     // Fully visible below the sticky header → leave the scroll position alone.
-    if (rect.top >= HEADER_PX && rect.bottom <= viewport - 8) return
+    if (rect.top >= HEADER_PX && rect.bottom <= view.bottom - 8) return
     const reduceMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })
-    }
+    // Center in the visible area. `scrollIntoView(block:'center')` centers in the layout viewport,
+    // which with the keyboard open would leave the row behind the keyboard.
+    const offset = rect.top + rect.height / 2 - (view.top + view.height / 2)
+    window.scrollBy({ top: offset, behavior: reduceMotion ? 'auto' : 'smooth' })
     setHighlighted(setId)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setHighlighted(null), HIGHLIGHT_MS)

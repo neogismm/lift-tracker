@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Button, EmptyState, Page, PageHeader } from '../components/ui'
 import { useExercises } from '../data/hooks'
@@ -32,6 +32,22 @@ export default function Exercises() {
   const active = isFilterActive(deferred)
   const query = filter.query.trim()
 
+  // Refining a search while scrolled down must reveal the new (shorter) list, not leave it off-screen.
+  // Back to the top so the sticky search, the filters and the start of the list are all in view.
+  const listKey = JSON.stringify(deferred)
+  const searchRow = useRef<HTMLDivElement>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
+  const prevKey = useRef(listKey)
+  useEffect(() => {
+    if (prevKey.current === listKey) return
+    prevKey.current = listKey
+    const row = searchRow.current
+    const list = resultsRef.current
+    if (!row || !list) return
+    if (list.getBoundingClientRect().top >= row.getBoundingClientRect().bottom) return
+    window.scrollTo({ top: 0 })
+  }, [listKey])
+
   const editId = params.get('edit')
   const editingCandidate = editId ? byId.get(editId) : undefined
   const editing = editingCandidate?.isCustom ? editingCandidate : undefined
@@ -53,12 +69,12 @@ export default function Exercises() {
         }
       />
       <Page>
-        <FilterBar value={filter} onChange={setFilter} defaultExpanded />
+        <FilterBar value={filter} onChange={setFilter} defaultExpanded stickySearch searchRowRef={searchRow} />
         <div className="mt-3 text-xs text-muted" aria-live="polite">
           {active ? `${results.length} of ${all.length} exercises` : `${all.length} exercises`}
           {customCount > 0 && ` · ${customCount} custom`}
         </div>
-        <div className="-mx-4 mt-1">
+        <div ref={resultsRef} className="-mx-4 mt-1">
           {results.length === 0 ? (
             <EmptyState title="No exercises match">
               <div className="flex flex-col items-center gap-3">
