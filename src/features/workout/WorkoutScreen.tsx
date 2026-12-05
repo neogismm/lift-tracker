@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
 import { Button, Card, EmptyState, Page, PageHeader, Sheet } from '../../components/ui'
@@ -10,26 +10,38 @@ import type { Exercise, Workout } from '../../domain/types'
 import { formatDuration, stepFor } from '../../domain/units'
 import { paths } from '../../paths'
 import { ChoiceDialog, NotesSheet, type DialogSpec } from './dialogs'
-import { DotsIcon, ExerciseCard, MenuList, type EntryContext, type WorkoutApi } from './ExerciseCard'
+import { DotsIcon, ExerciseCard, GripIcon, MenuList, type EntryContext, type WorkoutApi } from './ExerciseCard'
 import { ValueField } from './fields'
 import {
   countDoneSets,
   countUntickedWithValues,
   effectiveTarget,
   finalizeWorkout,
+  formatVolume,
   fromLocalInputValue,
+  insertEntryAt,
   mapEntry,
   moveEntry,
+  moveEntryTo,
   newEntry,
+  nextUntickedSet,
+  orderWithDragged,
   parseInteger,
   removeEntry,
   resolveRow,
   swapExercise,
+  targetLine,
   toLocalInputValue,
   withNotes,
+  workoutProgress,
+  workoutVolumeKg,
   type SetValues,
 } from './logic'
 import { WorkoutSummary } from './Summary'
+import { UndoToast } from './UndoToast'
+import { useExerciseDrag } from './useExerciseDrag'
+import { useRevealSet } from './useRevealSet'
+import { useUndoNotice } from './useUndoNotice'
 import { useWakeLock } from './useWakeLock'
 import { useWorkoutDraft } from './useWorkoutDraft'
 
@@ -64,6 +76,7 @@ export function WorkoutScreen({ id }: { id: string }) {
   const { settings, workouts, exerciseMeta } = useData()
   const { byId } = useExercises()
   const draft = useWorkoutDraft(id)
+  const latestWorkout = draft.latest
   const stored = workouts.find((w) => w.id === id)
   const workout = draft.draft ?? stored
   const unit = settings.unit
@@ -73,6 +86,13 @@ export function WorkoutScreen({ id }: { id: string }) {
   const [picker, setPicker] = useState<PickerState>(null)
   const [notesFor, setNotesFor] = useState<string | null>(null) // 'workout' or an entry id
   const [menuOpen, setMenuOpen] = useState(false)
+  const undo = useUndoNotice()
+  const { highlighted, reveal } = useRevealSet()
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const { drag, start: startDrag } = useExerciseDrag({
+    listRef,
+    onDrop: (entryId, toIndex) => draft.update((w) => moveEntryTo(w, entryId, toIndex), { immediate: true }),
+  })
 
   // Cards present when the screen opened stay still; only exercises added later rise in.
   const [initialEntryIds] = useState(() => new Set(workout?.exercises.map((e) => e.id) ?? []))
@@ -167,8 +187,21 @@ export function WorkoutScreen({ id }: { id: string }) {
   }
 
   const api: WorkoutApi = useMemo(
-    () => ({ update: draft.update, flush: draft.flush, latest: draft.latest, confirm: setDialog }),
-    [draft.update, draft.flush, draft.latest],
+    () => ({ update: draft.update, flush: draft.flush, latest: draft.latest, confirm: setDialog, showUndo: undo.show }),
+    [draft.update, draft.flush, draft.latest, undo.show],
+  )
+
+  // After a tick: reveal the next unticked set if it is off-screen. Wait two frames so a card that just
+  // collapsed has finished laying out. Never focuses an input (no keyboard pop-up).
+  const handleSetDone = useCallback(
+    (entryId: string, setId: string) => {
+      const current = latestWorkout()
+      if (!current) return
+      const next = nextUntickedSet(current, entryId, setId)
+      if (!next) return
+      requestAnimationFrame(() => requestAnimationFrame(() => reveal(next.setId)))
+    },
+    [latestWorkout, reveal],
   )
 
   if (summary) {
@@ -201,17 +234,20 @@ export function WorkoutScreen({ id }: { id: string }) {
 
   const removeExercise = (entryId: string) => {
     const entry = workout.exercises.find((e) => e.id === entryId)
-    const del = () => draft.update((w) => removeEntry(w, entryId), { immediate: true })
-    if (entry?.sets.some((s) => s.done)) {
-      setDialog({
-        title: `Remove ${exerciseFor(entry.exerciseId).name}?`,
-        body: 'Its logged sets will be deleted from this workout.',
-        actions: [{ label: 'Remove exercise', variant: 'danger', onClick: del }],
-      })
-    } else del()
+    if (!entry) return
+    const index = workout.exercises.findIndex((e) => e.id === entryId)
+    const name = exerciseFor(entry.exerciseId).name
+    draft.update((w) => removeEntry(w, entryId), { immediate: true })
+    undo.show(`${name} removed`, () => draft.update((w) => insertEntryAt(w, index, entry), { immediate: true }))
   }
 
   const notesEntry = notesFor && notesFor !== 'workout' ? workout.exercises.find((e) => e.id === notesFor) : undefined
+
+  const progress = workoutProgress(workout)
+  const liveVolumeKg = workoutVolumeKg(workout, byId)
+  const displayEntries = drag ? orderWithDragged(workout.exercises, drag.id, drag.overIndex) : workout.exercises
+  const dragEntry = drag ? workout.exercises.find((e) => e.id === drag.id) : undefined
+  const dragCtx = dragEntry ? contexts.get(dragEntry.id) : undefined
 
   return (
     <>
@@ -238,10 +274,11 @@ export function WorkoutScreen({ id }: { id: string }) {
                 draft.flush()
               }}
             />
-            <div className="truncate px-1 text-xs text-muted tabular-nums">
+            <div className="truncate px-1 text-[11px] text-muted tabular-nums">
               {live ? (
                 <>
-                  <Elapsed since={workout.startedAt} /> · started {new Date(workout.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+                  <Elapsed since={workout.startedAt} /> · {progress.done} / {progress.total} sets ·{' '}
+                  {formatVolume(liveVolumeKg, unit)}
                 </>
               ) : (
                 <>
@@ -263,6 +300,21 @@ export function WorkoutScreen({ id }: { id: string }) {
             <DotsIcon />
           </button>
         </div>
+        {live && progress.total > 0 && (
+          <div
+            role="progressbar"
+            aria-label="Sets completed"
+            aria-valuemin={0}
+            aria-valuemax={progress.total}
+            aria-valuenow={progress.done}
+            className="absolute inset-x-0 bottom-0 h-0.5 bg-surface-2"
+          >
+            <div
+              className="h-full bg-accent transition-[width] duration-300"
+              style={{ width: `${(progress.done / progress.total) * 100}%` }}
+            />
+          </div>
+        )}
       </header>
 
       <main className="pb-safe mx-auto flex max-w-2xl flex-col gap-3 px-3 pt-3 pb-8">
@@ -282,26 +334,42 @@ export function WorkoutScreen({ id }: { id: string }) {
           <EmptyState title="No exercises yet">Add your first exercise to start logging.</EmptyState>
         )}
 
-        {workout.exercises.map((entry, i) => {
-          const ctx = contexts.get(entry.id)
-          if (!ctx) return null
-          return (
-            <ExerciseCard
-              key={entry.id}
-              entry={entry}
-              ctx={ctx}
-              unit={unit}
-              api={api}
-              isFirst={i === 0}
-              isLast={i === workout.exercises.length - 1}
-              animateIn={!initialEntryIds.has(entry.id)}
-              onSwap={() => setPicker({ mode: 'swap', entryId: entry.id })}
-              onMove={(dir) => draft.update((w) => moveEntry(w, entry.id, dir), { immediate: true })}
-              onRemove={() => removeExercise(entry.id)}
-              onEditNotes={() => setNotesFor(entry.id)}
-            />
-          )
-        })}
+        <div ref={listRef} className="flex flex-col gap-3">
+          {displayEntries.map((entry, i) => {
+            const ctx = contexts.get(entry.id)
+            if (!ctx) return null
+            const isDragged = drag?.id === entry.id
+            return (
+              <div key={entry.id} data-entry-id={entry.id}>
+                {isDragged ? (
+                  <div
+                    aria-hidden
+                    className="rounded-xl border-2 border-dashed border-border/70 bg-surface/30"
+                    style={{ height: drag.height }}
+                  />
+                ) : (
+                  <ExerciseCard
+                    entry={entry}
+                    ctx={ctx}
+                    unit={unit}
+                    api={api}
+                    live={live}
+                    isFirst={i === 0}
+                    isLast={i === displayEntries.length - 1}
+                    animateIn={!initialEntryIds.has(entry.id)}
+                    highlightedSetId={highlighted}
+                    onSwap={() => setPicker({ mode: 'swap', entryId: entry.id })}
+                    onMove={(dir) => draft.update((w) => moveEntry(w, entry.id, dir), { immediate: true })}
+                    onRemove={() => removeExercise(entry.id)}
+                    onEditNotes={() => setNotesFor(entry.id)}
+                    onSetDone={handleSetDone}
+                    onDragStart={(e) => startDrag(entry.id, e)}
+                  />
+                )}
+              </div>
+            )
+          })}
+        </div>
 
         <Button size="lg" className="w-full" onClick={() => setPicker({ mode: 'add' })}>
           + Add exercise
@@ -358,6 +426,24 @@ export function WorkoutScreen({ id }: { id: string }) {
       />
 
       <ChoiceDialog spec={dialog} onClose={() => setDialog(null)} />
+
+      {/* Floating preview while dragging an exercise. */}
+      {drag && dragEntry && (
+        <div
+          className="pointer-events-none fixed z-50 rounded-xl border border-accent/40 bg-surface px-3 py-2 shadow-2xl shadow-black/60"
+          style={{ left: drag.left, width: drag.width, top: drag.pointerY - drag.grabOffset }}
+        >
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-muted">
+              <GripIcon />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{exerciseFor(dragEntry.exerciseId).name}</span>
+            {dragCtx && <span className="shrink-0 text-xs text-muted">{targetLine(dragCtx.target, dragCtx.exercise.kind)}</span>}
+          </div>
+        </div>
+      )}
+
+      <UndoToast notice={undo.notice} onDismiss={undo.dismiss} />
     </>
   )
 }

@@ -1,5 +1,5 @@
 // Pure helpers for the workout logger. No React here — everything is unit-tested in logic.test.ts.
-import type { PRKind } from '../../domain/analytics'
+import type { PersonalRecord, PRKind } from '../../domain/analytics'
 import { isWorkingSet, previousSetFor, type ExerciseSession } from '../../domain/history'
 import { newId } from '../../domain/ids'
 import type { ProgressionTarget, Suggestion } from '../../domain/progression'
@@ -297,6 +297,182 @@ export function removeEntry(workout: Workout, entryId: string): Workout {
 
 export function removeSet(workout: Workout, entryId: string, setId: string): Workout {
   return mapEntry(workout, entryId, (e) => ({ ...e, sets: e.sets.filter((s) => s.id !== setId) }))
+}
+
+// ---------- live logger ----------
+
+export interface WorkoutProgress {
+  done: number
+  total: number
+}
+
+/** Ticked / total sets in the workout (every set type). */
+export function workoutProgress(workout: Workout): WorkoutProgress {
+  let done = 0
+  let total = 0
+  for (const entry of workout.exercises) {
+    for (const set of entry.sets) {
+      total++
+      if (set.done) done++
+    }
+  }
+  return { done, total }
+}
+
+export interface SetRef {
+  entryId: string
+  setId: string
+}
+
+/**
+ * The next set to tick after `setId`: the next unticked set of the same exercise, else the first
+ * unticked set of a following exercise. Undefined when everything after it is done.
+ */
+export function nextUntickedSet(workout: Workout, entryId: string, setId: string): SetRef | undefined {
+  const ei = workout.exercises.findIndex((e) => e.id === entryId)
+  if (ei < 0) return undefined
+  const entry = workout.exercises[ei]
+  const si = entry.sets.findIndex((s) => s.id === setId)
+  if (si < 0) return undefined
+  for (let i = si + 1; i < entry.sets.length; i++) {
+    if (!entry.sets[i].done) return { entryId, setId: entry.sets[i].id }
+  }
+  for (let j = ei + 1; j < workout.exercises.length; j++) {
+    const next = workout.exercises[j].sets.find((s) => !s.done)
+    if (next) return { entryId: workout.exercises[j].id, setId: next.id }
+  }
+  return undefined
+}
+
+export interface SuggestionChip {
+  /** Short label, e.g. "↑ +1 rep" or "↓ Deload". */
+  label: string
+  tone: 'up' | 'down' | 'same'
+}
+
+/**
+ * Compact label for a progression suggestion. Values are derived from the suggested sets compared
+ * with the previous session's first working set; `step` is the fallback when no delta can be read.
+ */
+export function suggestionChip(
+  suggestion: Suggestion,
+  opts: { unit: Unit; step?: number; previous?: WorkoutSet },
+): SuggestionChip {
+  const { unit, previous } = opts
+  const first = suggestion.sets[0]
+  switch (suggestion.kind) {
+    case 'add_reps': {
+      const delta = first?.reps != null && previous?.reps != null ? first.reps - previous.reps : 1
+      const n = Math.max(1, delta)
+      return { label: `↑ +${n} ${n === 1 ? 'rep' : 'reps'}`, tone: 'up' }
+    }
+    case 'add_weight':
+    case 'add_load': {
+      // Assisted set moving to unassisted bodyweight (the suggested weight is omitted when it is 0).
+      if (suggestion.kind === 'add_load' && first?.weightKg == null && previous?.weightKg != null && previous.weightKg < 0) {
+        return { label: '↑ BW', tone: 'up' }
+      }
+      const deltaKg = first?.weightKg != null && previous?.weightKg != null ? first.weightKg - previous.weightKg : first?.weightKg
+      const delta = deltaKg != null ? displayWeight(deltaKg, unit) : undefined
+      if (delta != null && Math.abs(delta) > 0.001) {
+        const sign = delta > 0 ? '+' : MINUS
+        return { label: `↑ ${sign}${formatNumber(Math.abs(delta))} ${unit}`, tone: 'up' }
+      }
+      if (opts.step != null && opts.step > 0) return { label: `↑ +${formatNumber(opts.step)} ${unit}`, tone: 'up' }
+      return { label: '↑ Load', tone: 'up' }
+    }
+    case 'add_time': {
+      const delta = first?.seconds != null && previous?.seconds != null ? first.seconds - previous.seconds : 5
+      const n = Math.max(1, Math.round(delta))
+      return { label: `↑ +${n} s`, tone: 'up' }
+    }
+    case 'deload':
+      return { label: '↓ Deload', tone: 'down' }
+    case 'layoff':
+      return { label: '↓ Back off', tone: 'down' }
+    case 'repeat':
+      return { label: '= Repeat', tone: 'same' }
+  }
+}
+
+// ---------- undo ----------
+
+/** Put a deleted set back at its old position (undo). */
+export function insertSetAt(workout: Workout, entryId: string, index: number, set: WorkoutSet): Workout {
+  return mapEntry(workout, entryId, (e) => {
+    const sets = [...e.sets]
+    sets.splice(Math.max(0, Math.min(index, sets.length)), 0, set)
+    return { ...e, sets }
+  })
+}
+
+/** Put a removed exercise back at its old position (undo). */
+export function insertEntryAt(workout: Workout, index: number, entry: WorkoutExercise): Workout {
+  const exercises = [...workout.exercises]
+  exercises.splice(Math.max(0, Math.min(index, exercises.length)), 0, entry)
+  return { ...workout, exercises }
+}
+
+// ---------- drag reorder ----------
+
+/** Move an entry to `index` (its final position in the full list). */
+export function moveEntryTo(workout: Workout, entryId: string, index: number): Workout {
+  const from = workout.exercises.findIndex((e) => e.id === entryId)
+  if (from < 0) return workout
+  const to = Math.max(0, Math.min(index, workout.exercises.length - 1))
+  if (to === from) return workout
+  const exercises = [...workout.exercises]
+  const [item] = exercises.splice(from, 1)
+  exercises.splice(to, 0, item)
+  return { ...workout, exercises }
+}
+
+/** `items` with `id` moved to `index`, for rendering the list live while dragging. */
+export function orderWithDragged<T extends { id: string }>(items: T[], id: string, index: number): T[] {
+  const dragged = items.find((i) => i.id === id)
+  if (!dragged) return items
+  const others = items.filter((i) => i.id !== id)
+  others.splice(Math.max(0, Math.min(index, others.length)), 0, dragged)
+  return others
+}
+
+/** Insertion index for a drag: how many other cards' midpoints are above the pointer. */
+export function dragIndex(rects: { top: number; height: number }[], pointerY: number): number {
+  let n = 0
+  for (const r of rects) if (pointerY > r.top + r.height / 2) n++
+  return n
+}
+
+/** Pixels per frame to autoscroll while dragging near a viewport edge (negative = up). */
+export function autoscrollSpeed(pointerY: number, viewportHeight: number, edge = 96, max = 16): number {
+  if (pointerY < edge) return -Math.max(1, Math.round(max * (1 - Math.max(0, pointerY) / edge)))
+  if (pointerY > viewportHeight - edge) {
+    return Math.max(1, Math.round(max * (1 - Math.max(0, viewportHeight - pointerY) / edge)))
+  }
+  return 0
+}
+
+// ---------- summary ----------
+
+export interface PRGroup {
+  exerciseId: string
+  prs: PersonalRecord[]
+}
+
+/** One group per exercise, preserving the order PRs were detected in. */
+export function groupPRsByExercise(prs: PersonalRecord[]): PRGroup[] {
+  const groups: PRGroup[] = []
+  const byExercise = new Map<string, PRGroup>()
+  for (const pr of prs) {
+    let group = byExercise.get(pr.exerciseId)
+    if (!group) {
+      group = { exerciseId: pr.exerciseId, prs: [] }
+      byExercise.set(pr.exerciseId, group)
+      groups.push(group)
+    }
+    group.prs.push(pr)
+  }
+  return groups
 }
 
 // ---------- formatting / parsing ----------

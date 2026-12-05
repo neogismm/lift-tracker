@@ -5,7 +5,7 @@ import { displayWeight, formatDuration } from '../../domain/units'
 import { formatSets } from '../exercise-detail/formatSets'
 import { RoutineSyncCard } from '../routine-sync/RoutineSyncCard'
 import { ShareWorkoutButton } from '../share/ShareWorkoutButton'
-import { PR_LABEL, formatPRValue, summarizeWorkout } from './logic'
+import { PR_LABEL, formatPRValue, groupPRsByExercise, summarizeWorkout } from './logic'
 
 /** Small entrance stagger: 60 ms steps, capped so nothing waits long. */
 const riseDelay = (step: number) => ({ animationDelay: `${Math.min(step, 5) * 60}ms` })
@@ -53,13 +53,18 @@ export function WorkoutSummary({
               <TrophyIcon />
               <span>{prs.length === 1 ? 'New personal record' : `${prs.length} new personal records`}</span>
             </div>
-            <ul className="flex flex-col gap-2">
-              {prs.map((pr, i) => (
-                <li key={`${pr.exerciseId}-${pr.kind}-${i}`} className="text-sm">
-                  <div className="font-medium">{name(pr.exerciseId)}</div>
+            <ul className="flex flex-col gap-2.5">
+              {groupPRsByExercise(prs).map((group) => (
+                <li key={group.exerciseId} className="text-sm">
+                  <div className="font-medium">{name(group.exerciseId)}</div>
                   <div className="text-muted">
-                    {PR_LABEL[pr.kind]}: <span className="text-text">{formatPRValue(pr.kind, pr.value, unit)}</span>
-                    {pr.previous != null && <> (was {formatPRValue(pr.kind, pr.previous, unit)})</>}
+                    {group.prs.map((pr, i) => (
+                      <span key={`${pr.kind}-${i}`}>
+                        {i > 0 && ' · '}
+                        {PR_LABEL[pr.kind]}: <span className="text-text">{formatPRValue(pr.kind, pr.value, unit)}</span>
+                        {pr.previous != null && <> (was {formatPRValue(pr.kind, pr.previous, unit)})</>}
+                      </span>
+                    ))}
                   </div>
                 </li>
               ))}
