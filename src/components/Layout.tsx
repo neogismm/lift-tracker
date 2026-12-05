@@ -39,7 +39,8 @@ export function Layout() {
         )}
       </div>
       {!hideNav && (
-        <nav className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-border/60 bg-bg/95 backdrop-blur">
+        // Hidden while the on-screen keyboard is open, where it would float over it (data-keyboard is on <html>).
+        <nav className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-border/60 bg-bg/95 backdrop-blur [html[data-keyboard=open]_&]:hidden">
           <ActiveWorkoutBar />
           <div className="mx-auto grid max-w-2xl grid-cols-5">
             {NAV.map((n) => (

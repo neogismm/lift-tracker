@@ -262,3 +262,33 @@ input[type='number'] {
 .pt-safe {
   padding-top: env(safe-area-inset-top);
 }
+
+/* --- On-screen keyboard (see src/components/useVisualViewport.ts) ---
+   --vv-top and --vv-height describe the visible viewport, --kb the keyboard inset. */
+
+/* Sheet panel: 90% of the visible viewport; nearly all of it while typing, so a form and its
+   sticky footer fit above the keyboard. */
+.sheet-panel {
+  max-height: calc(var(--vv-height, 100dvh) * 0.9);
+}
+html[data-keyboard='open'] .sheet-panel {
+  max-height: calc(var(--vv-height, 100dvh) - 0.75rem);
+  /* The keyboard covers the home indicator, so the safe-area padding would only add a gap. */
+  padding-bottom: 0;
+}
+@media (min-width: 40rem) {
+  /* Centered dialog on wide screens. */
+  .sheet-panel,
+  html[data-keyboard='open'] .sheet-panel {
+    max-height: calc(var(--vv-height, 100dvh) * 0.85);
+  }
+}
+
+/* Undo toast rides above the keyboard instead of sitting behind it. */
+.undo-toast {
+  bottom: var(--kb, 0px);
+  padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
+}
+html[data-keyboard='open'] .undo-toast {
+  padding-bottom: 1rem;
+}

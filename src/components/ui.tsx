@@ -286,9 +286,11 @@ export function Sheet({
   const exiting = !open
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center ${
+      // Cover the visible viewport only: `inset-0` would put the lower half behind the keyboard.
+      className={`fixed inset-x-0 z-50 flex items-end justify-center bg-scrim sm:items-center ${
         exiting ? 'pointer-events-none animate-backdrop-out' : 'animate-backdrop-in'
       }`}
+      style={{ top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }}
       onClick={onClose}
     >
       <div
@@ -296,7 +298,7 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title != null ? titleId : undefined}
-        className={`pb-safe flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-sheet sm:max-h-[85dvh] sm:rounded-2xl ${
+        className={`pb-safe sheet-panel flex w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-sheet sm:rounded-2xl ${
           exiting ? 'animate-sheet-out sm:animate-dialog-out' : 'animate-sheet-in sm:animate-dialog-in'
         }`}
         onClick={(e) => e.stopPropagation()}

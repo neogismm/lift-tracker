@@ -53,6 +53,23 @@ describe('GoalSheet', () => {
     expect(meta.goal?.reps).toBe(5)
   })
 
+  it('moves to reps on Enter instead of submitting the goal', async () => {
+    await resetStore()
+    const onClose = vi.fn()
+    render(<GoalSheet open onClose={onClose} exercise={exercise} unit="kg" />)
+
+    const weight = screen.getByLabelText('Target weight')
+    expect(weight.getAttribute('enterkeyhint')).toBe('next')
+    fireEvent.change(weight, { target: { value: '80' } })
+    fireEvent.focus(weight)
+    fireEvent.keyDown(weight, { key: 'Enter' })
+
+    expect(document.activeElement).toBe(screen.getByLabelText('Reps'))
+    expect(screen.getByLabelText('Reps').getAttribute('enterkeyhint')).toBe('go')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(store.getSnapshot().exerciseMeta[ID]?.goal).toBeUndefined()
+  })
+
   it('edits the weight and keeps the original createdAt', async () => {
     const goal: ExerciseGoal = { weightKg: 70, reps: 3, createdAt: 1234 }
     await resetStore({ goal })

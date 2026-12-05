@@ -213,11 +213,15 @@ function NotesField({ value, onCommit }: { value: string; onCommit: (v: string) 
     <Field label="Notes">
       <TextInput
         aria-label="Notes"
+        enterKeyHint="done"
         placeholder="Cues, setup, tempo…"
         value={text}
         onChange={(e) => {
           setText(e.target.value)
           onCommit(e.target.value) // editor autosave is debounced
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
         }}
       />
     </Field>

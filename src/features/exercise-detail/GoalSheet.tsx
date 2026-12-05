@@ -72,8 +72,15 @@ function GoalForm({
           <NumberInput
             id="goal-weight"
             autoFocus
+            enterKeyHint="next"
             value={weight}
             onValueChange={setWeight}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              // Don't submit before reps is entered: move on instead.
+              e.preventDefault()
+              e.currentTarget.form?.querySelector<HTMLInputElement>('#goal-reps')?.focus()
+            }}
             placeholder="100"
             className="pr-12"
             aria-describedby={exercise.perHand ? 'goal-weight-hint' : undefined}
@@ -91,7 +98,7 @@ function GoalForm({
         <label htmlFor="goal-reps" className="mb-1.5 block text-sm font-medium">
           Reps
         </label>
-        <NumberInput id="goal-reps" value={reps} onValueChange={setReps} placeholder="1" className="w-44" />
+        <NumberInput id="goal-reps" enterKeyHint="go" value={reps} onValueChange={setReps} placeholder="1" className="w-44" />
         <p className="mt-1.5 text-xs text-muted">
           {repsOk ? (
             <>

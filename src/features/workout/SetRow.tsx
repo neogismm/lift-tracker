@@ -206,8 +206,9 @@ export function SetRow(props: SetRowProps) {
             </>
           )}
 
-          {fields.map((f) => {
+          {fields.map((f, i) => {
             const spec = fieldSpec(f, unit)
+            const next = fields[i + 1]
             return (
               <ValueField
                 key={f}
@@ -216,7 +217,7 @@ export function SetRow(props: SetRowProps) {
                 }}
                 aria-label={spec.label}
                 inputMode={spec.inputMode}
-                enterKeyHint="done"
+                enterKeyHint={next ? 'next' : 'done'}
                 disabled={done}
                 value={set[f]}
                 placeholder={placeholderText(f, placeholder[f], unit)}
@@ -225,6 +226,7 @@ export function SetRow(props: SetRowProps) {
                 className="h-11 text-lg font-semibold"
                 onValueChange={(v) => onChange({ [f]: v })}
                 onCommit={onCommit}
+                onEnter={next ? () => refs.current[next]?.focus() : undefined}
                 onFocus={f === 'weightKg' ? () => setWeightFocused(true) : undefined}
                 onBlur={f === 'weightKg' ? () => setWeightFocused(false) : undefined}
               />

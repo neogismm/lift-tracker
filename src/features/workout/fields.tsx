@@ -9,6 +9,8 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 
   parse: (text: string) => number | null
   /** Called on blur (commit point for persistence). */
   onCommit?: () => void
+  /** Enter (the phone's Done/Next key); defaults to blurring, which commits. */
+  onEnter?: () => void
   inputRef?: Ref<HTMLInputElement>
 }
 
@@ -16,7 +18,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 
  * Number-pad field that keeps the raw text while focused, so "62." or "1:1" can be typed
  * (the shared NumberInput reformats on every keystroke). Emits parsed values as you type.
  */
-export function ValueField({ value, onValueChange, format, parse, onCommit, inputRef, className = '', onFocus, onBlur, ...props }: Props) {
+export function ValueField({ value, onValueChange, format, parse, onCommit, onEnter, inputRef, className = '', onFocus, onBlur, onKeyDown, ...props }: Props) {
   const [text, setText] = useState<string | null>(null)
   const [seen, setSeen] = useState(value)
   // Value changed from outside while editing (−/+ buttons, copy previous) → show it.
@@ -49,6 +51,14 @@ export function ValueField({ value, onValueChange, format, parse, onCommit, inpu
         setText(null)
         onBlur?.(e)
         onCommit?.()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          if (onEnter) onEnter()
+          else e.currentTarget.blur()
+        }
+        onKeyDown?.(e)
       }}
       {...props}
     />

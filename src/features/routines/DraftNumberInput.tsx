@@ -12,6 +12,7 @@ export function DraftNumberInput({
   className = '',
   onFocus,
   onBlur,
+  onKeyDown,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'inputMode'> & {
   value: number | undefined
@@ -23,6 +24,7 @@ export function DraftNumberInput({
     <input
       type="text"
       inputMode={integer ? 'numeric' : 'decimal'}
+      enterKeyHint="done"
       className={`h-10 rounded-lg border bg-surface-2 px-2 text-center tabular-nums text-text placeholder:text-muted focus:outline-none aria-[invalid=true]:border-danger ${
         props['aria-invalid'] ? '' : 'border-border focus:border-accent'
       } ${className}`}
@@ -34,6 +36,10 @@ export function DraftNumberInput({
       onBlur={(e) => {
         setText(null)
         onBlur?.(e)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        onKeyDown?.(e)
       }}
       onChange={(e) => {
         const raw = e.target.value.replace(',', '.')

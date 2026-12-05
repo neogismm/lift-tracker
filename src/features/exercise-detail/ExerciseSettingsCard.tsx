@@ -108,6 +108,7 @@ export function ExerciseSettingsCard({ exercise }: { exercise: Exercise }) {
             <div className="relative w-32">
               <NumberInput
                 id="exercise-step"
+                enterKeyHint="done"
                 value={stepDraft}
                 onValueChange={setStepDraft}
                 onBlur={() => commitStep(stepDraft)}

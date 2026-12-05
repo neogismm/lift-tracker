@@ -307,9 +307,13 @@ export function WorkoutScreen({ id }: { id: string }) {
           <label className="block min-w-0 flex-1 cursor-text">
             <input
               aria-label="Workout name"
+              enterKeyHint="done"
               className="h-7 w-full truncate rounded-md border border-transparent bg-transparent px-1 font-semibold text-text focus:border-border focus:bg-surface-2 focus:outline-none"
               value={workout.name}
               onChange={(e) => draft.update((w) => ({ ...w, name: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
               onBlur={() => {
                 if (!draft.latest()?.name.trim()) draft.update((w) => ({ ...w, name: 'Workout' }))
                 draft.flush()
@@ -555,6 +559,7 @@ function EditTimes({
         Minutes
         <ValueField
           inputMode="numeric"
+          enterKeyHint="done"
           value={durationMin}
           format={String}
           parse={parseInteger}

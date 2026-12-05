@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 import { Link } from 'react-router'
 import type { Exercise } from '../../domain/types'
 import { ExerciseThumb } from './ExerciseThumb'
@@ -53,6 +53,7 @@ export function ExerciseList({
 }) {
   const [limit, setLimit] = useState(PAGE)
   const sentinel = useRef<HTMLLIElement>(null)
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
   const hasMore = exercises.length > limit
 
   useEffect(() => {
@@ -68,8 +69,23 @@ export function ExerciseList({
   const visible = exercises.slice(0, limit)
   const rowClass = 'flex min-w-0 flex-1 items-center px-4 py-2.5 text-left transition-colors active:bg-surface-2'
 
+  // A drag scrolls the results and drops the keyboard; a tap must still hit its row, so wait for movement.
+  const onTouchStart = (e: ReactTouchEvent<HTMLUListElement>) => {
+    const t = e.touches[0]
+    touchStart.current = t ? { x: t.clientX, y: t.clientY } : null
+  }
+  const onTouchMove = (e: ReactTouchEvent<HTMLUListElement>) => {
+    const start = touchStart.current
+    const t = e.touches[0]
+    if (!start || !t) return
+    if (Math.abs(t.clientX - start.x) < 8 && Math.abs(t.clientY - start.y) < 8) return
+    touchStart.current = null
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.matches('[data-exercise-search]')) active.blur()
+  }
+
   return (
-    <ul>
+    <ul onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
       {visible.map((e, i) => {
         const letter = grouped ? letterOf(e.name) : ''
         const header = grouped && (i === 0 || letterOf(visible[i - 1].name) !== letter)
