@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "deploy": "sh scripts/deploy.sh",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
