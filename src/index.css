@@ -2,10 +2,14 @@
 
 /* Design tokens — use these (bg-surface, text-muted, bg-accent …) instead of raw palette colors. */
 @theme {
+  /* Typography. Inter Variable is self-hosted and imported in src/main.tsx. */
+  --font-sans:
+    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
   --color-bg: #09090b;
-  --color-surface: #18181b;
-  --color-surface-2: #27272a;
-  --color-border: #3f3f46;
+  --color-surface: #131316;
+  --color-surface-2: #1f1f23;
+  --color-border: #3d3d45;
   --color-text: #fafafa;
   --color-muted: #a1a1aa;
   --color-accent: #a3e635;
@@ -13,6 +17,16 @@
   --color-danger: #f87171;
   --color-success: #4ade80;
   --color-warning: #fbbf24;
+  /* Dim behind sheets and dialogs. */
+  --color-scrim: rgb(0 0 0 / 0.62);
+
+  /* Depth: a hairline top highlight plus a very soft drop shadow keeps cards from looking flat. */
+  --shadow-card:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 1px 2px 0 rgb(0 0 0 / 0.35),
+    0 14px 32px -24px rgb(0 0 0 / 0.9);
+  --shadow-sheet:
+    0 -16px 48px -12px rgb(0 0 0 / 0.7), inset 0 1px 0 0 rgb(255 255 255 / 0.05);
+  --shadow-button: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 1px 2px 0 rgb(0 0 0 / 0.3);
 
   /* Motion — short and subtle. Entrance animations use `backwards` fill so no transform lingers
      afterwards (a leftover transform would re-anchor `position: fixed` sheets inside the element). */
@@ -79,6 +93,13 @@
   }
 }
 
+/* Skeleton shimmer (used by <Skeleton>). Declared outside @theme so plain CSS can reference it. */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.animate-spin),
   *::before,
@@ -89,24 +110,106 @@
   }
 }
 
+@layer components {
+  /* Card/button colours live in the components layer so feature `className` utilities
+     (bg-accent/5, border-accent/50, text-accent, p-3 …) can still override them. */
+  .card {
+    border: 1px solid color-mix(in oklab, var(--color-border) 60%, transparent);
+    border-radius: var(--radius-xl);
+    background: var(--color-surface);
+    padding: calc(var(--spacing) * 4);
+    box-shadow: var(--shadow-card);
+  }
+
+  .btn-primary {
+    background-color: var(--color-accent);
+    color: var(--color-accent-ink);
+    box-shadow: var(--shadow-button);
+  }
+  .btn-secondary {
+    border: 1px solid color-mix(in oklab, var(--color-border) 70%, transparent);
+    background-color: var(--color-surface-2);
+    color: var(--color-text);
+  }
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--color-text);
+  }
+  .btn-danger {
+    background-color: color-mix(in oklab, var(--color-danger) 15%, transparent);
+    color: var(--color-danger);
+  }
+  @media (hover: hover) {
+    .btn-primary:hover {
+      background-color: color-mix(in oklab, var(--color-accent) 95%, transparent);
+    }
+    .btn-secondary:hover {
+      background-color: color-mix(in oklab, var(--color-border) 60%, transparent);
+    }
+    .btn-ghost:hover {
+      background-color: color-mix(in oklab, var(--color-surface-2) 70%, transparent);
+    }
+    .btn-danger:hover {
+      background-color: color-mix(in oklab, var(--color-danger) 20%, transparent);
+    }
+  }
+  .btn-primary:active {
+    background-color: color-mix(in oklab, var(--color-accent) 90%, transparent);
+  }
+  .btn-secondary:active {
+    background-color: var(--color-border);
+  }
+  .btn-ghost:active {
+    background-color: var(--color-surface-2);
+  }
+  .btn-danger:active {
+    background-color: color-mix(in oklab, var(--color-danger) 25%, transparent);
+  }
+}
+
+@layer base {
+  /* One consistent, high-contrast keyboard focus ring everywhere. */
+  :where(a, button, [role='button'], summary):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* Text fields keep their accent border and get a soft halo, including the feature-local inputs. */
+  :where(input, textarea, select):focus-visible {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 20%, transparent);
+  }
+
+  /* Thin, quiet scrollbars on desktop; feature code hides them with [scrollbar-width:none]. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+}
+
 html {
   color-scheme: dark;
   -webkit-text-size-adjust: 100%;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 body {
   margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.011em;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+  color: var(--color-text);
 }
 
 /* iOS zooms inputs under 16px. */
@@ -114,6 +217,13 @@ input,
 select,
 textarea {
   font-size: 16px;
+}
+
+/* Numeric fields switch to tabular figures so values don't jitter while typing or stepping. */
+input[inputmode='decimal'],
+input[inputmode='numeric'],
+input[type='number'] {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Hide number spinners; we use our own steppers. */
@@ -124,6 +234,26 @@ input[type='number']::-webkit-outer-spin-button {
 }
 input[type='number'] {
   -moz-appearance: textfield;
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-surface-2);
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.055), transparent);
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    animation: none !important;
+    opacity: 0;
+  }
 }
 
 .pb-safe {

@@ -5,11 +5,21 @@
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+    <meta name="description" content="Personal workout tracker: routines, live logging and progress." />
+    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#09090b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Lifts" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Lift Tracker</title>
+    <style>
+      /* Paint the dark canvas before the stylesheet loads (no white flash). */
+      html {
+        background: #09090b;
+        color-scheme: dark;
+      }
+    </style>
     <script>
       // Google sign-in must run on the auth domain's own origin (iOS home-screen apps block the
       // cross-site storage it needs otherwise), so Firebase Hosting's other domain forwards there.
