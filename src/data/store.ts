@@ -1,7 +1,7 @@
 // The data layer every screen talks to. Two implementations:
-//   localStore.ts      — localStorage, no login. Used in dev/tests and when Firebase isn't configured.
-//   firestoreStore.ts  — Firestore with offline cache.
-// UI code must only use this interface (via ./hooks), never Firestore directly.
+//   localStore.ts     — localStorage, no login. Used in dev/tests and when Supabase isn't configured.
+//   supabaseStore.ts  — Supabase with an IndexedDB cache/outbox (offline-first).
+// UI code must only use this interface (via ./hooks), never a cloud backend directly.
 import type { BodyweightEntry, Exercise, ExerciseMeta, ExportData, Routine, Settings, Workout } from '../domain/types'
 
 export interface DataSnapshot {
