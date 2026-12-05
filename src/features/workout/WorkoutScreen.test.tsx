@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { store } from '../../data'
 import { demoData } from '../../data/devSeed'
-import type { Workout } from '../../domain/types'
+import type { Workout, WorkoutSet } from '../../domain/types'
 import { unitToKg } from '../../domain/units'
 import WorkoutPage from '../../pages/Workout'
 import { paths } from '../../paths'
 
 const BENCH = 'lib:Barbell_Bench_Press_-_Medium_Grip'
+const ROW = 'lib:Bent_Over_Barbell_Row'
+const DAY = 86_400_000
 
 function startPush(): Workout {
   const routine = store.getSnapshot().routines[0]
@@ -49,6 +51,31 @@ async function open(id: string) {
 }
 
 const saved = (id: string) => store.getSnapshot().workouts.find((w) => w.id === id)!
+
+/** A finished session 8 days ago: history for Back and Chest, but no sets this week. */
+function historyWithRowAndBench(): Workout {
+  const startedAt = Date.now() - 8 * DAY
+  const done = (id: string): WorkoutSet => ({ id, type: 'working', done: true, weightKg: 50, reps: 8 })
+  return {
+    id: 'history-1',
+    name: 'Pull',
+    startedAt,
+    endedAt: startedAt + 60 * 60_000,
+    updatedAt: startedAt,
+    exercises: [
+      { id: 'h1', exerciseId: ROW, target: { sets: 2, repMin: 5, repMax: 10 }, sets: [done('h1-1'), done('h1-2')] },
+      { id: 'h2', exerciseId: BENCH, target: { sets: 2, repMin: 5, repMax: 10 }, sets: [done('h2-1')] },
+    ],
+  }
+}
+
+function emptyLiveWorkout(id: string): Workout {
+  return { id, name: 'Workout', startedAt: Date.now(), updatedAt: Date.now(), exercises: [] }
+}
+
+async function replaceWorkouts(workouts: Workout[]) {
+  await act(() => store.replaceAll({ ...demoData(), workouts }))
+}
 
 describe('Workout logger', () => {
   beforeEach(async () => {
@@ -138,5 +165,96 @@ describe('Workout logger', () => {
   it('shows not found for unknown ids', async () => {
     await open('nope')
     expect(screen.getByText('Workout not found')).toBeTruthy()
+  })
+
+  it('shows still-to-hit chips for an empty live workout', async () => {
+    const w = emptyLiveWorkout('live-empty')
+    await replaceWorkouts([w])
+    await open(w.id)
+
+    expect(screen.getByRole('heading', { name: 'Still to hit this week' })).toBeTruthy()
+    expect(screen.getByText('Pick a muscle to start')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Chest: 0/10 sets this week' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Back: 0/10 sets this week' })).toBeTruthy()
+
+    // Six least-covered chips, then a toggle for the remaining groups.
+    const chips = within(screen.getByRole('group', { name: 'Muscle groups still to hit' }))
+    expect(chips.getAllByRole('button')).toHaveLength(7)
+    fireEvent.click(chips.getByRole('button', { name: '+4 more' }))
+    expect(screen.getByRole('button', { name: 'Quads: 0/10 sets this week' })).toBeTruthy()
+  })
+
+  it('suggests usual exercises for a muscle and adds one in a tap', async () => {
+    const w = emptyLiveWorkout('live-suggest')
+    await replaceWorkouts([historyWithRowAndBench(), w])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back: 0/10 sets this week' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Back · 0 / 10 sets this week')).toBeTruthy()
+    expect(within(dialog).getByText('Bent Over Row (Barbell)')).toBeTruthy()
+    expect(within(dialog).getByText(/last done \d+ days ago/)).toBeTruthy()
+    // Only exercises that hit Back as a primary muscle.
+    expect(within(dialog).queryByText('Bench Press (Barbell)')).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Bent Over Row \(Barbell\)/ }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const added = saved(w.id).exercises
+    expect(added).toHaveLength(1)
+    expect(added[0].exerciseId).toBe(ROW)
+    expect(added[0].sets).toHaveLength(store.getSnapshot().settings.defaultSets)
+    expect(screen.getByRole('link', { name: 'Bent Over Row (Barbell)' })).toBeTruthy()
+
+    // Opening Back again says the usual pick is already in this workout, not "no history".
+    fireEvent.click(screen.getByRole('button', { name: 'Back: 0/10 sets this week' }))
+    expect(within(screen.getByRole('dialog')).getByText(/already in this workout/)).toBeTruthy()
+  })
+
+  it('browses all exercises for a group with no history', async () => {
+    const w = emptyLiveWorkout('live-browse')
+    await replaceWorkouts([w])
+    await open(w.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Chest: 0/10 sets this week' }))
+    const suggests = screen.getByRole('dialog')
+    expect(within(suggests).getByText('Nothing logged for chest yet')).toBeTruthy()
+    fireEvent.click(within(suggests).getByRole('button', { name: 'Browse all chest exercises' }))
+
+    const picker = screen.getByRole('dialog')
+    expect(within(picker).getByLabelText('Search exercises')).toBeTruthy()
+    expect(within(picker).getByRole('button', { name: 'Chest' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('updates the chips live as sets are ticked', async () => {
+    const sets: WorkoutSet[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `s${i + 1}`,
+      type: 'working' as const,
+      done: i < 9,
+      weightKg: 60,
+      reps: 8,
+    }))
+    const w: Workout = {
+      id: 'live-tick',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [{ id: 'e1', exerciseId: BENCH, sets }],
+    }
+    await replaceWorkouts([w])
+    await open(w.id)
+    // Chest is the only group with sets, so it sorts last among the groups still to hit.
+    fireEvent.click(screen.getByRole('button', { name: '+4 more' }))
+    expect(screen.getByRole('button', { name: 'Chest: 9/10 sets this week' })).toBeTruthy()
+
+    const tickButtons = screen.getAllByRole('button', { name: 'Mark set done' })
+    fireEvent.click(tickButtons[tickButtons.length - 1])
+    expect(screen.queryByRole('button', { name: /^Chest:/ })).toBeNull()
+  })
+
+  it('hides the section for finished workouts', async () => {
+    const w = { ...historyWithRowAndBench(), id: 'finished-1' }
+    await replaceWorkouts([w])
+    await open(w.id)
+    expect(screen.queryByText('Still to hit this week')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
   })
 })
