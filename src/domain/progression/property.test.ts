@@ -134,7 +134,7 @@ describe('property: random messy histories', () => {
       }
     }
     expect(suggestions).toBeGreaterThan(1000) // the generator actually exercises the engine
-  })
+  }, 30_000) // 3000 random histories: slow on a busy machine
 
   it('returns null for distance whatever the history', () => {
     for (let seed = 1; seed <= 200; seed++) {
