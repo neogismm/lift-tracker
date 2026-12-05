@@ -1,8 +1,11 @@
 // Pure helpers for the Today screen.
+import { DEFAULT_WEEKLY_TARGET, startOfWeek } from '../../domain/streak'
 import { formatNumber } from '../../domain/units'
 import type { Routine, RoutineExercise, Settings, Workout } from '../../domain/types'
 
 const DAY = 86_400_000
+
+export { startOfWeek }
 
 function startOfDay(t: number): number {
   const d = new Date(t)
@@ -15,13 +18,11 @@ function calendarDaysBetween(ts: number, now: number): number {
   return Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
 }
 
-/** Local midnight of the Monday that starts the week containing `now`. */
-export function startOfWeek(now: number): number {
-  const d = new Date(now)
-  d.setHours(0, 0, 0, 0)
-  const daysSinceMonday = (d.getDay() + 6) % 7
-  d.setDate(d.getDate() - daysSinceMonday)
-  return d.getTime()
+/** The user's weekly workout target, clamped to the 1–7 range the Today sheet offers. */
+export function weeklyTargetOf(settings: Settings): number {
+  const t = settings.weeklyTarget
+  if (typeof t !== 'number' || !Number.isFinite(t)) return DEFAULT_WEEKLY_TARGET
+  return Math.min(7, Math.max(1, Math.round(t)))
 }
 
 /** Finished workouts started this week (Mon–Sun, local time). */

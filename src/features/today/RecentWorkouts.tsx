@@ -3,9 +3,9 @@ import type { Workout } from '../../domain/types'
 import { paths } from '../../paths'
 import { doneSetCount, formatDay, formatMinutes, recentWorkouts } from './summary'
 
-/** Last 5 finished workouts → their workout page. */
+/** Last 3 finished workouts → their workout page (the full list lives in History). */
 export function RecentWorkouts({ workouts, now }: { workouts: Workout[]; now: number }) {
-  const recent = recentWorkouts(workouts, 5)
+  const recent = recentWorkouts(workouts, 3)
   if (recent.length === 0) return null
 
   return (

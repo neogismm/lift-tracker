@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router'
-import { useData } from '../data/hooks'
+import { useActiveWorkout, useData } from '../data/hooks'
 import { paths } from '../paths'
 import { ActiveWorkoutBar } from './ActiveWorkoutBar'
 import { Spinner } from './ui'
@@ -20,13 +20,15 @@ const NAV = [
 
 export function Layout() {
   const { ready } = useData()
+  const active = useActiveWorkout()
   const { pathname } = useLocation()
   // The workout screen is full-screen (no bottom nav).
   const hideNav = pathname.startsWith('/workout/')
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <div className={`flex-1 ${hideNav ? '' : 'pb-20'}`}>
+      {/* Leave room for the tab bar, plus the in-progress bar when it shows above the tabs. */}
+      <div className={`flex-1 ${hideNav ? '' : active ? 'pb-36' : 'pb-20'}`}>
         {ready ? (
           // Keyed by path so each screen fades in on navigation.
           <div key={pathname} className="animate-page">
