@@ -125,7 +125,7 @@ interface Coll {
 }
 
 export interface SyncedStoreOptions {
-  /** Called when the backend rejects reads/writes with permission-denied (account not allowed). */
+  /** Called when the backend rejects reads/writes with permission-denied (session rejected). */
   onAccessDenied?: () => void
   /** Error sink (default console.error). */
   onError?: (message: string, e: unknown) => void

@@ -12,7 +12,7 @@
 // - a set/delete older than the stored row comes back in `stale`; the server version then wins;
 // - pulls return rows changed since the cursor (plus a one-minute overlap), so repeats are no-ops;
 // - a key with an unsynced op is never overwritten by a pull: our local edit is the newest;
-// - error 42501 / HTTP 401/403 = not signed in or not invited, 22023 / other 4xx = permanent,
+// - error 42501 / HTTP 401/403 = session rejected, 22023 / other 4xx = permanent,
 //   anything else (network, 5xx, 429) is retried with backoff.
 //
 // Writes are optimistic: set/remove/mergeSettings/commit update the cache and notify listeners
@@ -124,7 +124,7 @@ export function classifyFailure(e: unknown): Failure {
   return 'retry'
 }
 
-/** An Error the store recognises as "this account isn't allowed" (it shows the denied screen). */
+/** An Error the store recognises as "this session was rejected" (it shows the sign-in-again screen). */
 export function permissionError(e: unknown): Error {
   const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Access denied'
   const error = new Error(message, { cause: e })
@@ -170,6 +170,8 @@ interface Session {
   /** Tail of the serialized local-persistence queue. */
   persist: Promise<void>
   flushing: boolean
+  /** After a refused batch: how many outbox groups to send one at a time to find the bad one. */
+  isolate: number
   flushTimer: ReturnType<typeof setTimeout> | null
   flushAttempt: number
   pulling: Promise<void> | null
@@ -214,24 +216,15 @@ function hasStale(value: unknown): boolean {
   return Array.isArray(stale) && stale.length > 0
 }
 
-const timeOf = (iso: string): number | null => {
-  const t = Date.parse(iso)
-  return Number.isNaN(t) ? null : t
-}
-
-/** Largest synced_at seen, or the current cursor when none of the rows is newer. */
+/**
+ * The newest synced_at received, or the current cursor when nothing came back. pull_changes returns
+ * rows ordered by synced_at, so that's the last row — no timestamp parsing (Postgres sends
+ * microseconds, which not every browser's Date.parse accepts). Rows are re-sent from a minute before
+ * the cursor, so the row that set it always comes back again: the cursor never moves backwards.
+ */
 function nextCursor(current: string | null, rows: PullRow[]): string | null {
-  let best = current
-  let bestTime = current ? timeOf(current) : null
-  for (const row of rows) {
-    const t = timeOf(row.synced_at)
-    if (t === null) continue
-    if (bestTime === null || t > bestTime) {
-      best = row.synced_at
-      bestTime = t
-    }
-  }
-  return best
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].synced_at) return rows[i].synced_at
+  return current
 }
 
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
@@ -306,7 +299,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     session.resolveInitial()
   }
 
-  /** Access denied: stop syncing, reject queued writes and tell every listener (store shows the denied screen). */
+  /**
+   * Access denied (session rejected): stop syncing and tell every listener (the app shows the
+   * "sign in again" screen). Queued writes are rejected so the UI settles, but their ops stay in the
+   * outbox and on disk: they are this user's data and go out after the next sign-in / reload.
+   */
   function failSession(session: Session, e: unknown) {
     if (session.denied || session.closed) return
     const error = permissionError(e)
@@ -319,10 +316,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     session.pullTimer = null
     clearTimer(session.pokeTimer)
     session.pokeTimer = null
-    const dropped = session.outbox
-    session.outbox = []
-    dropped.forEach((entry) => entry.reject?.(error))
-    void persist(session)
+    for (const entry of session.outbox) {
+      entry.reject?.(error)
+      entry.resolve = entry.reject = undefined
+    }
     for (const collection of COLLECTIONS) {
       for (const listener of session.listeners.get(collection) ?? []) {
         listener.initial = true
@@ -445,7 +442,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /** Next group of outbox entries, in order. Never splits a group (commits stay atomic). */
-  function takeBatch(outbox: OutboxEntry[]): OutboxEntry[] {
+  function takeBatch(outbox: OutboxEntry[], single: boolean): OutboxEntry[] {
+    if (single) return outbox.slice(0, 1)
     const batch: OutboxEntry[] = []
     let count = 0
     for (const entry of outbox) {
@@ -462,7 +460,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     session.flushing = true
     try {
       while (!session.closed && !session.denied && session.outbox.length) {
-        const batch = takeBatch(session.outbox)
+        const batch = takeBatch(session.outbox, session.isolate > 0)
         let result: unknown
         try {
           result = await options.rpc('apply_ops', { ops: batch.flatMap((entry) => entry.ops) })
@@ -474,7 +472,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             return
           }
           if (failure === 'permanent') {
-            // The whole transaction was refused: drop this batch, tell the writers and resync.
+            // The whole transaction was refused. One bad write must not take unrelated ones with it:
+            // resend this batch one write group at a time, then drop only the group that fails.
+            if (batch.length > 1) {
+              session.isolate = batch.length
+              continue
+            }
+            session.isolate = Math.max(0, session.isolate - 1)
+            log('the server refused a write; dropping it', e)
             const ids = new Set(batch.map((entry) => entry.id))
             session.outbox = session.outbox.filter((entry) => !ids.has(entry.id))
             batch.forEach((entry) => entry.reject?.(e))
@@ -488,6 +493,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         if (session.closed || session.denied) return
 
         session.flushAttempt = 0
+        if (session.isolate > 0) session.isolate = Math.max(0, session.isolate - batch.length)
         const ids = new Set(batch.map((entry) => entry.id))
         session.outbox = session.outbox.filter((entry) => !ids.has(entry.id))
         batch.forEach((entry) => entry.resolve?.())
@@ -509,7 +515,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Appends one write group to the outbox and starts sending. */
   function enqueue(session: Session, ops: WireOp[], docs: CachedDoc[]): Promise<void> {
-    if (session.denied) return Promise.reject(session.denialError ?? permissionError('Access denied'))
+    if (session.denied) {
+      // Keep the write (cache + outbox on disk) for after the next sign-in; just don't send it.
+      session.outbox.push({ id: nextId(), ops })
+      void persist(session, docs)
+      return Promise.reject(session.denialError ?? permissionError('Access denied'))
+    }
     return new Promise<void>((resolve, reject) => {
       session.outbox.push({ id: nextId(), ops, resolve, reject })
       void persist(session, docs)
@@ -645,6 +656,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       init: Promise.resolve(),
       persist: Promise.resolve(),
       flushing: false,
+      isolate: 0,
       flushTimer: null,
       flushAttempt: 0,
       pulling: null,

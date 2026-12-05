@@ -2,8 +2,8 @@
 //
 //   SUPABASE_IT=1 SUPABASE_SECRET_KEY=... SUPABASE_PUBLISHABLE_KEY=... npm test
 //
-// Skipped by `npm run check`. It creates throwaway users through the admin API, allows one in
-// public.allowed_users and removes both afterwards; it never resets or stops the stack.
+// Skipped by `npm run check`. It creates throwaway users through the admin API and deletes them
+// afterwards; it never resets or stops the stack.
 import { createClient } from '@supabase/supabase-js'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createSyncEngine, classifyFailure, type SyncEngine } from './syncEngine'
@@ -33,15 +33,6 @@ async function createUser(email: string): Promise<string> {
   })
   if (!response.ok) throw new Error(`creating ${email} failed: ${response.status} ${await response.text()}`)
   return ((await response.json()) as { id: string }).id
-}
-
-async function allow(email: string): Promise<void> {
-  const response = await fetch(`${API}/rest/v1/allowed_users`, {
-    method: 'POST',
-    headers: { ...adminHeaders(), Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify({ email: email.toLowerCase(), note: 'sync integration test' }),
-  })
-  if (!response.ok) throw new Error(`allowing ${email} failed: ${response.status} ${await response.text()}`)
 }
 
 async function signIn(email: string) {
@@ -74,13 +65,9 @@ function attach(engine: SyncEngine, uid: string, collection: 'routines' | 'meta'
 }
 
 afterAll(async () => {
-  for (const { uid, email } of created) {
-    // Delete the auth user (cascades their rows), then their invite.
+  for (const { uid } of created) {
+    // Deleting the auth user cascades their rows.
     await fetch(`${API}/auth/v1/admin/users/${uid}`, { method: 'DELETE', headers: adminHeaders() }).catch(() => {})
-    await fetch(`${API}/rest/v1/allowed_users?email=eq.${encodeURIComponent(email)}`, {
-      method: 'DELETE',
-      headers: adminHeaders(),
-    }).catch(() => {})
   }
 })
 
@@ -90,7 +77,6 @@ describe.skipIf(!enabled)('supabase sync (integration)', () => {
     const email = `it-${Date.now()}@example.com`
     const uid = await createUser(email)
     created.push({ uid, email })
-    await allow(email)
 
     const { client } = await signIn(email)
     const storage = memorySyncStorage()
@@ -137,19 +123,28 @@ describe.skipIf(!enabled)('supabase sync (integration)', () => {
     reloaded.dispose()
   }, 30_000)
 
-  it('maps not-invited accounts to permission-denied', async () => {
+  it('keeps users apart and treats a missing session as retryable', async () => {
     expect(SECRET && PUBLISHABLE, 'set SUPABASE_SECRET_KEY and SUPABASE_PUBLISHABLE_KEY').toBeTruthy()
-    const email = `it-denied-${Date.now()}@example.com`
-    const uid = await createUser(email)
-    created.push({ uid, email })
+    const a = `it-a-${Date.now()}@example.com`
+    const b = `it-b-${Date.now()}@example.com`
+    created.push({ uid: await createUser(a), email: a }, { uid: await createUser(b), email: b })
 
-    const { client } = await signIn(email)
-    const rpc = rpcFor(client)
-    const failure = await rpc('pull_changes', { since: null }).then(
+    const alice = await signIn(a)
+    await rpcFor(alice.client)('apply_ops', {
+      ops: [{ type: 'set', collection: 'routines', key: 'secret', data: { id: 'secret', name: 'A only', updatedAt: 1 } }],
+    })
+    const bob = await signIn(b)
+    expect(await rpcFor(bob.client)('pull_changes', { since: null })).toEqual([])
+    const { data: peek } = await bob.client.from('routines').select('id')
+    expect(peek).toEqual([])
+
+    // Signed out (or a token refresh that failed offline): no request goes out as anonymous.
+    await bob.client.auth.signOut({ scope: 'local' })
+    const failure = await rpcFor(bob.client)('pull_changes', { since: null }).then(
       () => null,
       (e: unknown) => e,
     )
-    expect(failure).not.toBeNull()
-    expect(classifyFailure(failure)).toBe('permission')
+    expect(failure).toMatchObject({ code: 'no-session' })
+    expect(classifyFailure(failure)).toBe('retry')
   }, 30_000)
 })

@@ -8,7 +8,7 @@
 //
 // The local cache, outbox and pull loop live in ./syncEngine (testable without Supabase); this
 // file is the thin Supabase/IndexedDB adapter.
-import { reportAccessDenied } from '../auth/session'
+import { getSession, reportAccessDenied, subscribeSession } from '../auth/session'
 import { getSupabase } from '../supabase'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createSyncEngine, type RpcFn, type SyncEngine } from './syncEngine'
@@ -36,6 +36,12 @@ function rpcError(message: string, e: unknown, status?: number): Error {
 
 export function rpcFor(client: SupabaseClient): RpcFn {
   return async (fn, params) => {
+    // Without a session supabase-js would send the request as the anonymous role, and the server's
+    // "not signed in" would look like a permission error. That happens when refreshing an expired
+    // token failed on a flaky connection, so treat it as transient: the engine retries.
+    const { data } = await client.auth.getSession().catch(() => ({ data: { session: null } }))
+    if (!data.session) throw Object.assign(new Error('No usable session yet (offline?)'), { code: 'no-session' })
+
     let response: Awaited<ReturnType<SupabaseClient['rpc']>>
     try {
       response = await client.rpc(fn, params)
@@ -47,34 +53,24 @@ export function rpcFor(client: SupabaseClient): RpcFn {
   }
 }
 
-/** Signed-in uid from the locally cached session (works offline) and every later auth change. */
-function onUserChanged(client: SupabaseClient, cb: (uid: string | null) => void): () => void {
+/**
+ * Signed-in uid, from the app's auth session store (src/auth/session.ts) so the data layer and the
+ * UI always agree — including offline with an expired access token, where the session store keeps
+ * the stored user instead of signing out. Nothing is emitted while auth is still loading.
+ */
+function onUserChanged(cb: (uid: string | null) => void): () => void {
   let last: string | null | undefined
-  let heard = false
-  let cancelled = false
-  const emit = (uid: string | null) => {
+  const check = () => {
+    const session = getSession()
+    if (session.status === 'loading') return
+    const uid = session.status === 'signedIn' ? (session.user?.uid ?? null) : null
     if (uid === last) return
     last = uid
     cb(uid)
   }
-
-  const { data } = client.auth.onAuthStateChange((_event, session) => {
-    heard = true
-    emit(session?.user.id ?? null)
-  })
-
-  // supabase-js hydrates the persisted session before this resolves; it does not hit the network.
-  void client.auth
-    .getSession()
-    .then(({ data: session }) => {
-      if (!cancelled && !heard) emit(session.session?.user.id ?? null)
-    })
-    .catch(() => {})
-
-  return () => {
-    cancelled = true
-    data.subscription.unsubscribe()
-  }
+  const unsubscribe = subscribeSession(check)
+  check()
+  return unsubscribe
 }
 
 /** One channel per user. Postgres changes are only a poke: the next pull finds the actual rows. */
@@ -114,7 +110,7 @@ export function supabaseBackend(): SyncBackend {
   registerTriggers(engine)
 
   return {
-    onUserChanged: (cb) => onUserChanged(client, cb),
+    onUserChanged,
     listen: (uid, collection, onChanges, onError) => engine.listen(uid, collection, onChanges, onError),
     set: (uid, collection, key, data: Data) => engine.set(uid, collection, key, data),
     remove: (uid, collection, key) => engine.remove(uid, collection, key),

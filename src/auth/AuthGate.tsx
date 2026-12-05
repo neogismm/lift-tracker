@@ -43,11 +43,17 @@ function CloudGate({ children }: { children: ReactNode }) {
       <Screen>
         <h1 className="text-xl font-semibold">Your session has expired</h1>
         <p className="mt-2 max-w-xs text-sm text-muted">
-          The server didn’t accept the sign-in for {session.user?.email ?? 'this account'}. Sign out and sign in again to keep syncing.
+          Sign in again as {session.user?.email ?? 'before'} to keep syncing. Changes you made on this device are kept and sync once
+          you’re back.
         </p>
-        <Button size="lg" className="mt-8 w-full max-w-xs" onClick={() => void signOutUser()}>
+        <Button variant="primary" size="lg" className="mt-8 w-full max-w-xs" disabled={session.busy} onClick={() => void signInWithGoogle()}>
+          <GoogleIcon />
+          {session.busy ? 'Signing in…' : 'Sign in again'}
+        </Button>
+        <Button size="lg" className="mt-3 w-full max-w-xs" onClick={() => void signOutUser()}>
           Sign out
         </Button>
+        <p className="mt-3 max-w-xs text-xs text-muted">Signing out removes this device’s copy, including changes that haven’t synced.</p>
       </Screen>
     )
   }

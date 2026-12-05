@@ -56,7 +56,9 @@ describe('AuthGate', () => {
     h.state.session = { status: 'signedIn', user, denied: true, busy: false, error: null }
     render(<AuthGate>app</AuthGate>)
 
-    expect(screen.getByText(/ada@example\.com/).textContent).toContain('Sign out and sign in again')
+    expect(screen.getByText(/ada@example\.com/).textContent).toContain('Sign in again as')
+    fireEvent.click(screen.getByRole('button', { name: /Sign in again/ }))
+    expect(h.signInWithGoogle).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(h.signOutUser).toHaveBeenCalledTimes(1)
   })

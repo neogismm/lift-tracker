@@ -103,7 +103,7 @@ function deferred<T = void>() {
 }
 
 const networkError = () => Object.assign(new Error('offline'), { code: 'NETWORK_ERROR' })
-const deniedError = () => Object.assign(new Error('this account is not invited'), { code: '42501', status: 403 })
+const deniedError = () => Object.assign(new Error('not signed in'), { code: '42501', status: 403 })
 
 const routine = (id: string, name: string, updatedAt = 1): Data => ({ id, name, days: [], createdAt: 1, updatedAt })
 const row = (key: string, data: Data, syncedAt: string, deleted = false) => ({
@@ -263,6 +263,69 @@ describe('createSyncEngine', () => {
     await expect(engine.set('u1', 'routines', 'r2', routine('r2', 'B'))).rejects.toMatchObject({
       code: 'permission-denied',
     })
+  })
+
+  it('keeps queued and later writes on disk when the session is denied', async () => {
+    const storage = memorySyncStorage()
+    const { engine, rpc } = setup({ storage })
+    rpc.onApply(() => {
+      throw deniedError()
+    })
+    const rec = attach(engine, 'routines')
+    await firstBatch(rec)
+
+    await expect(engine.set('u1', 'routines', 'r1', routine('r1', 'A'))).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(engine.set('u1', 'routines', 'r2', routine('r2', 'B'))).rejects.toMatchObject({ code: 'permission-denied' })
+    await engine.persisted('u1')
+    engine.dispose()
+
+    // After signing in again (a reload), both writes are still there and go out.
+    const { engine: next, rpc: nextRpc } = setup({ storage })
+    const cached = await firstBatch(attach(next, 'routines'))
+    expect(cached.map((c) => c.key).sort()).toEqual(['r1', 'r2'])
+    await until(() => nextRpc.applyCalls().length >= 1, 'the kept outbox to flush')
+    const sent = nextRpc.applyCalls().flatMap((call) => call.params.ops as WireOp[])
+    expect(sent.map((op) => op.key)).toEqual(['r1', 'r2'])
+  })
+
+  it('drops only the refused write when a batch fails validation', async () => {
+    const { engine, rpc } = setup()
+    const gate = deferred()
+    let applies = 0
+    rpc.onApply(async (params) => {
+      if (++applies === 1) await gate.promise
+      const ops = params.ops as WireOp[]
+      if (ops.some((op) => op.key === 'bad')) throw Object.assign(new Error('document routines/bad is too large'), { code: '22023', status: 400 })
+      return { stale: [] }
+    })
+    const rec = attach(engine, 'routines')
+    await firstBatch(rec)
+
+    // The first write is in flight; the next three queue up and go out as one batch.
+    const first = engine.set('u1', 'routines', 'r0', routine('r0', 'zero'))
+    const a = engine.set('u1', 'routines', 'r1', routine('r1', 'A'))
+    const bad = engine.set('u1', 'routines', 'bad', routine('bad', 'B'))
+    const c = engine.set('u1', 'routines', 'r3', routine('r3', 'C'))
+    gate.resolve()
+
+    await expect(first).resolves.toBeUndefined()
+    await expect(a).resolves.toBeUndefined()
+    await expect(bad).rejects.toMatchObject({ code: '22023' })
+    await expect(c).resolves.toBeUndefined()
+    const sent = rpc.applyCalls().map((call) => (call.params.ops as WireOp[]).map((op) => op.key))
+    expect(sent).toEqual([['r0'], ['r1', 'bad', 'r3'], ['r1'], ['bad'], ['r3']])
+  })
+
+  it('advances the cursor to the last row as sent, microseconds included', async () => {
+    const { engine, rpc } = setup()
+    const micro = '2026-12-01T10:05:00.123456+00:00'
+    let pulls = 0
+    rpc.onPull(() => (++pulls === 1 ? [row('r1', routine('r1', 'A'), T1), row('r2', routine('r2', 'B'), micro)] : []))
+    await firstBatch(attach(engine, 'routines'))
+    await engine.persisted('u1')
+    engine.kick()
+    await until(() => rpc.pullCalls().length >= 2, 'the follow-up pull')
+    expect(rpc.pullCalls()[1].params.since).toBe(micro)
   })
 
   it('reports a permission-denied pull to every listener and never delivers a snapshot', async () => {
