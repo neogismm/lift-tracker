@@ -1,15 +1,16 @@
-// When Firebase is in use, show a Google sign-in screen until signed in.
+// When Supabase is in use, show a Google sign-in screen until signed in.
 import type { ReactNode } from 'react'
 import { Button, Spinner } from '../components/ui'
 import { usingCloud } from '../data'
+import { DevPasswordSignIn } from './DevPasswordSignIn'
 import { signInWithGoogle, signOutUser, useSession } from './session'
 
 export function AuthGate({ children }: { children: ReactNode }) {
   if (!usingCloud) return <>{children}</>
-  return <FirebaseGate>{children}</FirebaseGate>
+  return <CloudGate>{children}</CloudGate>
 }
 
-function FirebaseGate({ children }: { children: ReactNode }) {
+function CloudGate({ children }: { children: ReactNode }) {
   const session = useSession()
   if (session.status === 'loading') {
     return (
@@ -33,15 +34,17 @@ function FirebaseGate({ children }: { children: ReactNode }) {
             {session.error}
           </p>
         )}
+        {import.meta.env.DEV && <DevPasswordSignIn />}
       </Screen>
     )
   }
   if (session.denied) {
     return (
       <Screen>
-        <h1 className="text-xl font-semibold">This account can’t use Lift Tracker</h1>
+        <h1 className="text-xl font-semibold">Lift Tracker is invite-only</h1>
         <p className="mt-2 max-w-xs text-sm text-muted">
-          {session.user?.email ?? 'This account'} doesn’t have access. Sign out and use the owner’s Google account.
+          {session.user?.email ?? 'This account'} isn’t invited yet. Ask the person who shared Lift Tracker with you to add this address, then sign in
+          again.
         </p>
         <Button size="lg" className="mt-8 w-full max-w-xs" onClick={() => void signOutUser()}>
           Sign out
