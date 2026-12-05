@@ -1,12 +1,12 @@
 // Current auth state for the Settings account section / sign out.
 import { useMemo, useSyncExternalStore } from 'react'
-import { usingFirebase } from '../data'
-import { getSession, signOutUser, subscribeSession, type Session } from './session'
+import { usingCloud } from '../data'
+import { getSession, signOutUser, subscribeSession, type Session, type SessionUser } from './session'
 
 export interface AuthState {
-  /** False when running on the local store (no Firebase). */
+  /** False when running on the local store (no Supabase). */
   enabled: boolean
-  user: { uid: string; email: string | null; displayName: string | null; photoURL: string | null } | null
+  user: SessionUser | null
   signOut: () => Promise<void>
 }
 
@@ -16,9 +16,9 @@ const noSession = (): Session | null => null
 
 export function useAuth(): AuthState {
   const session = useSyncExternalStore<Session | null>(
-    usingFirebase ? subscribeSession : noSubscribe,
-    usingFirebase ? getSession : noSession,
+    usingCloud ? subscribeSession : noSubscribe,
+    usingCloud ? getSession : noSession,
   )
   const user = session?.user ?? null
-  return useMemo(() => (usingFirebase ? { enabled: true, user, signOut: signOutUser } : LOCAL), [user])
+  return useMemo(() => (usingCloud ? { enabled: true, user, signOut: signOutUser } : LOCAL), [user])
 }

@@ -1,0 +1,173 @@
+name: Database backup
+
+# Daily logical backup of the Supabase Postgres database, kept as a GitHub Actions artifact for 90
+# days. The daily run also keeps a free-tier Supabase project from being paused for inactivity.
+#
+# Required repository secret: SUPABASE_DB_URL
+#   Use the **Session pooler** connection string (Project Settings → Database → Connection string →
+#   Session pooler), not the direct db.<ref>.supabase.co host. GitHub-hosted runners have no IPv6
+#   route and the direct database host is IPv6-only. The pooler host is IPv4 and looks like:
+#     postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+#   Keep ?sslmode=require (encrypted connection). libpq's `require` mode does not verify the
+#   certificate chain; use verify-ca/verify-full with a CA if you need certificate verification.
+#
+# What is dumped:
+#   * schema + data for public (documents, sync functions) and reporting (views +
+#     exercise library), with comments, RLS policies and publication-independent objects;
+#   * data-only for auth.users and auth.identities, so document owners' uuids survive a restore
+#     and Google sign-in maps back to the same user. Sessions/refresh tokens are not included:
+#     everyone signs in again after a restore.
+#
+# The artifact contains emails and password hashes. Keep the repository private and treat downloads
+# as sensitive. Artifacts expire after 90 days; copy important backups to separate storage.
+
+on:
+  schedule:
+    # 02:37 UTC daily (off the hour to avoid GitHub's busy minute).
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check configuration
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_DB_URL}" ]; then
+            echo "::error::SUPABASE_DB_URL is not set. Add the Supabase Session pooler URL as a repository secret."
+            exit 1
+          fi
+
+      # pg_dump's major version must be >= the server's. The project is Postgres 17
+      # (supabase/config.jsonc: db.major_version). Ubuntu's default client can be older.
+      - name: Install PostgreSQL 17 client
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl ca-certificates
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          test -x /usr/lib/postgresql/17/bin/pg_dump
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump
+
+          # public + reporting: schema, data, comments, RLS policies. --no-owner avoids references
+          # to the local owner role; --no-privileges avoids default-ACL statements for
+          # supabase_admin (restore-post.sql reapplies the security-relevant grants/revokes).
+          # The dump emits `CREATE SCHEMA public;`, which already exists on every Supabase
+          # database, so drop that one line; make reporting's schema creation re-runnable.
+          "$PG_DUMP" "$SUPABASE_DB_URL" \
+            --schema=public --schema=reporting \
+            --no-owner --no-privileges --no-tablespaces \
+            --no-publications --no-subscriptions \
+            | sed -e '/^CREATE SCHEMA public;$/d' \
+                  -e 's/^CREATE SCHEMA reporting;$/CREATE SCHEMA IF NOT EXISTS reporting;/' \
+            > backup/public-reporting.sql
+
+          # Data-only auth.users + auth.identities: keeps user ids (the owner key in every document
+          # table) and links each Google account back to its user. The auth schema itself comes
+          # from Supabase on the restore target.
+          "$PG_DUMP" "$SUPABASE_DB_URL" \
+            --data-only --table=auth.users --table=auth.identities \
+            --no-owner --no-privileges --no-tablespaces \
+            > backup/auth-users.sql
+
+          # Post-restore hardening + realtime publication, because --no-privileges drops the
+          # explicit GRANT/REVOKE statements. Safe to run once after the two dumps.
+          cat > backup/restore-post.sql <<'SQL'
+          -- Run as postgres on the restore target AFTER auth-users.sql and public-reporting.sql.
+          -- Generated by .github/workflows/db-backup.yml; see docs/database.md.
+
+          -- App tables: authenticated users write through RLS; anon gets nothing.
+          grant usage on schema public to authenticated, service_role;
+          grant select, insert, update, delete on table
+            public.settings, public.routines, public.workouts, public.custom_exercises,
+            public.exercise_meta, public.bodyweight
+            to authenticated;
+          grant all on table
+            public.settings, public.routines, public.workouts, public.custom_exercises,
+            public.exercise_meta, public.bodyweight
+            to service_role;
+          revoke all on table
+            public.settings, public.routines, public.workouts, public.custom_exercises,
+            public.exercise_meta, public.bodyweight
+            from anon;
+
+          -- Sync API.
+          revoke all on function public.apply_ops(jsonb) from public, anon;
+          revoke all on function public.pull_changes(timestamptz) from public, anon;
+          revoke all on function public.sync_table(text) from public, anon;
+          grant execute on function public.apply_ops(jsonb) to authenticated, service_role;
+          grant execute on function public.pull_changes(timestamptz) to authenticated, service_role;
+          grant execute on function public.sync_table(text) to authenticated, service_role;
+
+          -- Reporting is for humans/agents only; never expose it through the API roles.
+          revoke all on schema reporting from public, anon, authenticated;
+          revoke all on all tables in schema reporting from public, anon, authenticated;
+          revoke all on all functions in schema reporting from public, anon, authenticated;
+
+          -- Realtime publication membership (pg_dump does not carry publication membership).
+          do $$
+          declare
+            t text;
+          begin
+            if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+              create publication supabase_realtime;
+            end if;
+            foreach t in array array['settings', 'routines', 'workouts', 'custom_exercises', 'exercise_meta', 'bodyweight'] loop
+              if not exists (
+                select 1 from pg_publication_tables
+                where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+              ) then
+                execute format('alter publication supabase_realtime add table public.%I', t);
+              end if;
+            end loop;
+          end
+          $$;
+          SQL
+
+          gzip -9 backup/*.sql
+          ls -lh backup
+
+      - name: Verify dump
+        run: |
+          set -euo pipefail
+          test -s backup/public-reporting.sql.gz
+          test -s backup/auth-users.sql.gz
+          test -s backup/restore-post.sql.gz
+          gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE TABLE public.workouts'
+          gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE VIEW reporting.sets'
+          gzip -dc backup/auth-users.sql.gz | grep -q 'COPY auth.users'
+          gzip -dc backup/auth-users.sql.gz | grep -q 'COPY auth.identities'
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_number }}
+          path: backup/
+          retention-days: 90
+          if-no-files-found: error

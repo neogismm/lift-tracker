@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Lift Tracker privacy</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --text: #18181b;
+        --muted: #52525b;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #09090b;
+          --text: #f4f4f5;
+          --muted: #a1a1aa;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      main {
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 2.5rem 1rem 4rem;
+      }
+      h1 {
+        font-size: 1.6rem;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin: 2rem 0 0.25rem;
+      }
+      p,
+      li {
+        color: var(--muted);
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Lift Tracker privacy</h1>
+      <p>Lift Tracker is a small personal workout tracker anyone can sign in to with a Google account. It is not a commercial service.</p>
+
+      <h2>What is stored</h2>
+      <ul>
+        <li>From your Google account: your email address, name and profile picture, used only to sign you in and show who is signed in.</li>
+        <li>What you enter in the app: routines, workouts and sets, bodyweight entries, exercise notes and goals, and settings.</li>
+      </ul>
+
+      <h2>Where and who can see it</h2>
+      <p>
+        Your data is stored in a Supabase (Postgres) database hosted in India (Mumbai) and cached on your own devices so the app works
+        offline. Only you can read or change your data through the app. The person who runs Lift Tracker administers the database and
+        its backups, and does not share your data with anyone.
+      </p>
+
+      <h2>What is not done</h2>
+      <p>No ads, no analytics or tracking, no selling or sharing of data, and no access to anything in your Google account beyond your basic profile.</p>
+
+      <h2>Your choices</h2>
+      <p>
+        You can export your data at any time from Settings → Export. To have your account and data deleted, contact the person who shared
+        the app with you. Signing out removes the copy stored on that device.
+      </p>
+    </main>
+  </body>
+</html>

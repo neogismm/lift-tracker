@@ -1,15 +1,16 @@
-// When Firebase is in use, show a Google sign-in screen until signed in.
+// When Supabase is in use, show a Google sign-in screen until signed in.
 import type { ReactNode } from 'react'
 import { Button, Spinner } from '../components/ui'
-import { usingFirebase } from '../data'
+import { usingCloud } from '../data'
+import { DevPasswordSignIn } from './DevPasswordSignIn'
 import { signInWithGoogle, signOutUser, useSession } from './session'
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  if (!usingFirebase) return <>{children}</>
-  return <FirebaseGate>{children}</FirebaseGate>
+  if (!usingCloud) return <>{children}</>
+  return <CloudGate>{children}</CloudGate>
 }
 
-function FirebaseGate({ children }: { children: ReactNode }) {
+function CloudGate({ children }: { children: ReactNode }) {
   const session = useSession()
   if (session.status === 'loading') {
     return (
@@ -33,19 +34,26 @@ function FirebaseGate({ children }: { children: ReactNode }) {
             {session.error}
           </p>
         )}
+        {import.meta.env.DEV && <DevPasswordSignIn />}
       </Screen>
     )
   }
   if (session.denied) {
     return (
       <Screen>
-        <h1 className="text-xl font-semibold">This account can’t use Lift Tracker</h1>
+        <h1 className="text-xl font-semibold">Your session has expired</h1>
         <p className="mt-2 max-w-xs text-sm text-muted">
-          {session.user?.email ?? 'This account'} doesn’t have access. Sign out and use the owner’s Google account.
+          Sign in again as {session.user?.email ?? 'before'} to keep syncing. Changes you made on this device are kept and sync once
+          you’re back.
         </p>
-        <Button size="lg" className="mt-8 w-full max-w-xs" onClick={() => void signOutUser()}>
+        <Button variant="primary" size="lg" className="mt-8 w-full max-w-xs" disabled={session.busy} onClick={() => void signInWithGoogle()}>
+          <GoogleIcon />
+          {session.busy ? 'Signing in…' : 'Sign in again'}
+        </Button>
+        <Button size="lg" className="mt-3 w-full max-w-xs" onClick={() => void signOutUser()}>
           Sign out
         </Button>
+        <p className="mt-3 max-w-xs text-xs text-muted">Signing out removes this device’s copy, including changes that haven’t synced.</p>
       </Screen>
     )
   }

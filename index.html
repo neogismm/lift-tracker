@@ -21,13 +21,14 @@
       }
     </style>
     <script>
-      // Google sign-in must run on the auth domain's own origin (iOS home-screen apps block the
-      // cross-site storage it needs otherwise), so Firebase Hosting's other domain forwards there.
+      // One origin means one auth session, one offline cache and one OAuth redirect URL. If the app
+      // is opened from another Firebase Hosting domain, forward to the canonical one. No-op when
+      // VITE_CANONICAL_HOST is unset (local dev).
       ;(function () {
-        var d = '%VITE_FIREBASE_AUTH_DOMAIN%'
+        var c = '%VITE_CANONICAL_HOST%'
         var h = location.hostname
-        if (d.indexOf('%') < 0 && /\.(web\.app|firebaseapp\.com)$/.test(h) && h !== d)
-          location.replace('https://' + d + location.pathname + location.search + location.hash)
+        if (c.indexOf('%') < 0 && c && /\.(web\.app|firebaseapp\.com)$/.test(h) && h !== c)
+          location.replace('https://' + c + location.pathname + location.search + location.hash)
       })()
     </script>
   </head>
