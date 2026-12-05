@@ -141,18 +141,15 @@ select
   u.id as user_id,
   u.email,
   u.created_at,
-  u.last_sign_in_at,
-  (a.email is not null) as invited
-from auth.users u
-left join public.allowed_users a on a.email = lower(u.email);
+  u.last_sign_in_at
+from auth.users u;
 
 comment on view reporting.users is
-  'One row per Supabase Auth account, plus whether the email is on the invite list. Includes uninvited signups.';
+  'One row per Supabase Auth account (anyone can sign in with Google; each sees only their own data).';
 comment on column reporting.users.user_id is 'auth.users.id; owner key in every document table.';
 comment on column reporting.users.email is 'Sign-in email (lower-case as stored by Supabase Auth).';
 comment on column reporting.users.created_at is 'When the auth account was created.';
 comment on column reporting.users.last_sign_in_at is 'Last successful sign-in, or null if never signed in.';
-comment on column reporting.users.invited is 'True when the email is in public.allowed_users (may use the app).';
 
 -- ---------- Workout documents ----------
 
@@ -504,10 +501,6 @@ comment on column reporting.custom_exercises.created_at is 'When the exercise wa
 comment on column reporting.custom_exercises.updated_at is 'Last synced edit time (UTC).';
 
 -- ---------- Privileges ----------
-
--- The invite list is read only by public.is_allowed() (security definer) and the service role.
--- RLS already returns no rows to API roles; revoking the grants makes that explicit.
-revoke all on table public.allowed_users from anon, authenticated;
 
 revoke all on all tables in schema reporting from public, anon, authenticated;
 revoke all on all sequences in schema reporting from public, anon, authenticated;

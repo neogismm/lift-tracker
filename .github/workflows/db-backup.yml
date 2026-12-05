@@ -12,11 +12,11 @@ name: Database backup
 #   certificate chain; use verify-ca/verify-full with a CA if you need certificate verification.
 #
 # What is dumped:
-#   * schema + data for public (documents, invite list, sync functions) and reporting (views +
+#   * schema + data for public (documents, sync functions) and reporting (views +
 #     exercise library), with comments, RLS policies and publication-independent objects;
-#   * data-only for auth.users, so document owners' uuids survive a restore.
-#   auth.identities/sessions are not included: restored users may need their identity recreated
-#   before they can sign in again; see docs/database.md.
+#   * data-only for auth.users and auth.identities, so document owners' uuids survive a restore
+#     and Google sign-in maps back to the same user. Sessions/refresh tokens are not included:
+#     everyone signs in again after a restore.
 #
 # The artifact contains emails and password hashes. Keep the repository private and treat downloads
 # as sensitive. Artifacts expire after 90 days; copy important backups to separate storage.
@@ -88,10 +88,11 @@ jobs:
                   -e 's/^CREATE SCHEMA reporting;$/CREATE SCHEMA IF NOT EXISTS reporting;/' \
             > backup/public-reporting.sql
 
-          # Data-only auth.users: keeps user ids (the owner key in every document table).
-          # The auth schema itself comes from Supabase on the restore target.
+          # Data-only auth.users + auth.identities: keeps user ids (the owner key in every document
+          # table) and links each Google account back to its user. The auth schema itself comes
+          # from Supabase on the restore target.
           "$PG_DUMP" "$SUPABASE_DB_URL" \
-            --data-only --table=auth.users \
+            --data-only --table=auth.users --table=auth.identities \
             --no-owner --no-privileges --no-tablespaces \
             > backup/auth-users.sql
 
@@ -116,18 +117,12 @@ jobs:
             public.exercise_meta, public.bodyweight
             from anon;
 
-          -- Invite list: only is_allowed() (security definer) and service role.
-          revoke all on table public.allowed_users from public, anon, authenticated;
-          grant all on table public.allowed_users to service_role;
-
           -- Sync API.
           revoke all on function public.apply_ops(jsonb) from public, anon;
           revoke all on function public.pull_changes(timestamptz) from public, anon;
-          revoke all on function public.is_allowed() from public, anon;
           revoke all on function public.sync_table(text) from public, anon;
           grant execute on function public.apply_ops(jsonb) to authenticated, service_role;
           grant execute on function public.pull_changes(timestamptz) to authenticated, service_role;
-          grant execute on function public.is_allowed() to authenticated, service_role;
           grant execute on function public.sync_table(text) to authenticated, service_role;
 
           -- Reporting is for humans/agents only; never expose it through the API roles.
@@ -166,8 +161,8 @@ jobs:
           test -s backup/restore-post.sql.gz
           gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE TABLE public.workouts'
           gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE VIEW reporting.sets'
-          gzip -dc backup/public-reporting.sql.gz | grep -q 'CREATE TABLE public.allowed_users'
           gzip -dc backup/auth-users.sql.gz | grep -q 'COPY auth.users'
+          gzip -dc backup/auth-users.sql.gz | grep -q 'COPY auth.identities'
 
       - name: Upload backup artifact
         uses: actions/upload-artifact@v4
