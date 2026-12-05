@@ -14,5 +14,10 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if isOwner(uid);
     }
+
+    // Bodyweight log: one document per calendar day (`bw-YYYY-MM-DD`). Owner-only, like all user data.
+    match /users/{uid}/bodyweight/{dateId} {
+      allow read, write: if isOwner(uid);
+    }
   }
 }

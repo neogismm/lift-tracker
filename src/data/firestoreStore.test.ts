@@ -25,7 +25,7 @@ interface Write {
   reject: (e: unknown) => void
 }
 
-const ALL: DocCollection[] = ['meta', 'routines', 'workouts', 'exercises', 'exerciseMeta']
+const ALL: DocCollection[] = ['meta', 'routines', 'workouts', 'exercises', 'exerciseMeta', 'bodyweight']
 
 function fake() {
   let userCb: (uid: string | null) => void = () => {}
@@ -85,9 +85,9 @@ describe('createSyncedStore', () => {
     expect(f.store.getSnapshot().ready).toBe(false)
     f.signIn()
     expect([...f.listeners.keys()].sort()).toEqual([...ALL].sort())
-    for (const c of ALL.slice(0, 4)) f.emit(c, c === 'meta' ? [change('settings', null)] : [])
+    for (const c of ALL.slice(0, ALL.length - 1)) f.emit(c, c === 'meta' ? [change('settings', null)] : [])
     expect(f.store.getSnapshot().ready).toBe(false)
-    f.emit('exerciseMeta', [])
+    f.emit(ALL[ALL.length - 1], [])
     expect(f.store.getSnapshot().ready).toBe(true)
   })
 
@@ -95,18 +95,40 @@ describe('createSyncedStore', () => {
     const f = fake()
     f.signIn()
     f.deliverAll({
-      meta: [change('settings', { unit: 'lb', steps: { kg: { barbell: 5 } } })],
+      meta: [
+        change('settings', {
+          unit: 'lb',
+          weeklyTarget: 4,
+          plateConfig: { bar: { kg: 20, lb: 45 }, plates: { kg: [25], lb: [45] } },
+          steps: { kg: { barbell: 5 } },
+        }),
+      ],
       routines: [change('r2', routine('r2', 'Upper')), change('r1', routine('r1', 'Full body'))],
       workouts: [change('w1', workout('w1', 100)), change('w2', workout('w2', 300)), change('w3', workout('w3', 200))],
       exercises: [change('custom:b', { id: 'custom:b', name: 'B' }), change('custom:a', { id: 'custom:a', name: 'A' })],
-      exerciseMeta: [change('lib:X', { notes: 'hi', updatedAt: 1 })],
+      exerciseMeta: [
+        change('lib:X', { notes: 'hi', goal: { weightKg: 100, reps: 5, createdAt: 9 }, updatedAt: 1 }),
+      ],
+      bodyweight: [
+        change('bw-2026-01-02', { date: '2026-01-02', weightKg: 80, updatedAt: 1 }),
+        change('bw-2026-01-05', { date: '2026-01-05', weightKg: 79, updatedAt: 1 }),
+      ],
     })
     const s = f.store.getSnapshot()
     expect(s.routines.map((r) => r.name)).toEqual(['Full body', 'Upper'])
     expect(s.workouts.map((w) => w.id)).toEqual(['w2', 'w3', 'w1'])
     expect(s.customExercises.map((e) => e.id)).toEqual(['custom:a', 'custom:b'])
-    expect(s.exerciseMeta['lib:X']).toEqual({ exerciseId: 'lib:X', notes: 'hi', updatedAt: 1 })
+    expect(s.exerciseMeta['lib:X']).toEqual({
+      exerciseId: 'lib:X',
+      notes: 'hi',
+      goal: { weightKg: 100, reps: 5, createdAt: 9 },
+      updatedAt: 1,
+    })
+    expect(s.bodyweight?.map((e) => e.date)).toEqual(['2026-01-05', '2026-01-02'])
+    expect(s.bodyweight?.[0].id).toBe('bw-2026-01-05')
     expect(s.settings.unit).toBe('lb')
+    expect(s.settings.weeklyTarget).toBe(4)
+    expect(s.settings.plateConfig).toEqual({ bar: { kg: 20, lb: 45 }, plates: { kg: [25], lb: [45] } })
     expect(s.settings.defaultRepMax).toBe(10)
     expect(s.settings.steps.kg.barbell).toBe(5)
     expect(s.settings.steps.kg.dumbbell).toBe(defaultSettings().steps.kg.dumbbell)
@@ -224,6 +246,89 @@ describe('createSyncedStore', () => {
     expect(f.writes[0].data!.activeRoutineId).toBeUndefined()
   })
 
+  it('saves bodyweight by date and keeps Settings.bodyweightKg in sync', () => {
+    const f = fake()
+    f.signIn()
+    f.deliverAll({ meta: [change('settings', { updatedAt: 1 })] })
+    const merges = () => f.writes.filter((w) => w.kind === 'merge')
+
+    f.store.saveBodyweight({ id: 'caller-id', date: '2026-01-02', weightKg: 80, updatedAt: 0 })
+    expect(f.store.getSnapshot().bodyweight).toEqual([
+      expect.objectContaining({ id: 'bw-2026-01-02', date: '2026-01-02', weightKg: 80 }),
+    ])
+    expect(f.store.getSnapshot().settings.bodyweightKg).toBe(80)
+    expect(f.writes[0]).toMatchObject({ kind: 'set', collection: 'bodyweight', key: 'bw-2026-01-02' })
+    expect(merges()).toHaveLength(1)
+    expect(merges()[0].data).toMatchObject({ bodyweightKg: 80 })
+
+    // Saving the same day replaces the entry instead of adding another.
+    f.store.saveBodyweight({ id: 'other', date: '2026-01-02', weightKg: 79.5, updatedAt: 0 })
+    expect(f.store.getSnapshot().bodyweight).toHaveLength(1)
+    expect(f.store.getSnapshot().bodyweight?.[0].weightKg).toBe(79.5)
+    expect(f.store.getSnapshot().settings.bodyweightKg).toBe(79.5)
+
+    // An older day is added but does not move bodyweightKg.
+    f.store.saveBodyweight({ id: 'x', date: '2026-01-01', weightKg: 81, updatedAt: 0 })
+    expect(f.store.getSnapshot().bodyweight?.map((e) => e.date)).toEqual(['2026-01-02', '2026-01-01'])
+    expect(f.store.getSnapshot().settings.bodyweightKg).toBe(79.5)
+    expect(merges()).toHaveLength(2)
+
+    // Deleting the newest moves the setting back; an empty log keeps the last value.
+    f.store.deleteBodyweight('bw-2026-01-02')
+    expect(f.store.getSnapshot().settings.bodyweightKg).toBe(81)
+    expect(f.writes.at(-1)).toMatchObject({ kind: 'merge', data: { bodyweightKg: 81 } })
+    f.store.deleteBodyweight('bw-2026-01-01')
+    expect(f.store.getSnapshot().bodyweight).toEqual([])
+    expect(f.store.getSnapshot().settings.bodyweightKg).toBe(81)
+    expect(merges()).toHaveLength(3)
+  })
+
+  it('replaceAll imports bodyweight and syncs bodyweightKg', async () => {
+    const f = fake()
+    f.signIn()
+    const pending = f.store.replaceAll({
+      version: 1,
+      exportedAt: 0,
+      settings: { ...defaultSettings(), bodyweightKg: 99 },
+      routines: [],
+      workouts: [],
+      customExercises: [],
+      exerciseMeta: [],
+      bodyweight: [
+        { id: 'bw-2026-01-01', date: '2026-01-01', weightKg: 85, updatedAt: 1 },
+        { id: 'bw-2026-01-03', date: '2026-01-03', weightKg: 83, updatedAt: 1 },
+      ],
+    })
+    f.deliverAll({
+      bodyweight: [change('bw-2025-12-01', { date: '2025-12-01', weightKg: 90, updatedAt: 1 })],
+    })
+    await pending
+
+    const s = f.store.getSnapshot()
+    expect(s.bodyweight?.map((e) => e.date)).toEqual(['2026-01-03', '2026-01-01'])
+    expect(s.settings.bodyweightKg).toBe(83)
+    const ops = f.writes.filter((w) => w.kind === 'commit').flatMap((w) => w.ops!)
+    expect(ops.filter((o) => o.collection === 'bodyweight').map((o) => `${o.type}/${o.key}`).sort()).toEqual([
+      'delete/bw-2025-12-01',
+      'set/bw-2026-01-01',
+      'set/bw-2026-01-03',
+    ])
+  })
+
+  it('writes newer optional settings and metadata unchanged', () => {
+    const f = fake()
+    f.signIn()
+    f.deliverAll()
+    const plateConfig = { bar: { kg: 20, lb: 45 }, plates: { kg: [25, 20], lb: [45, 35] } }
+    f.store.updateSettings({ weeklyTarget: 5, plateConfig })
+    expect(f.writes[0].data).toMatchObject({ weeklyTarget: 5, plateConfig })
+
+    const goal = { weightKg: 140, reps: 5, createdAt: 9 }
+    f.store.saveExerciseMeta({ exerciseId: 'lib:Squat', goal, updatedAt: 0 })
+    expect(f.store.getSnapshot().exerciseMeta['lib:Squat'].goal).toEqual(goal)
+    expect(f.writes[1].data).toMatchObject({ exerciseId: 'lib:Squat', goal })
+  })
+
   it('resets on sign-out and ignores writes while signed out', () => {
     const f = fake()
     f.signIn()
@@ -241,8 +346,8 @@ describe('createSyncedStore', () => {
   it('treats a failed listener as delivered and reports it', () => {
     const f = fake()
     f.signIn()
-    for (const c of ALL.slice(0, 4)) f.emit(c, [])
-    f.listeners.get('exerciseMeta')!.onError({ code: 'permission-denied' })
+    for (const c of ALL.slice(0, ALL.length - 1)) f.emit(c, [])
+    f.listeners.get(ALL[ALL.length - 1])!.onError({ code: 'permission-denied' })
     expect(f.store.getSnapshot().ready).toBe(true)
     expect(f.onAccessDenied).toHaveBeenCalledTimes(1)
   })

@@ -2,9 +2,17 @@
 // Load it by opening the app with ?demo (dev server only). It REPLACES all local data.
 import { defaultSettings } from '../domain/defaults'
 import { newId } from '../domain/ids'
-import type { ExportData, Routine, RoutineExercise, Workout, WorkoutSet } from '../domain/types'
+import type { BodyweightEntry, ExportData, Routine, RoutineExercise, Workout, WorkoutSet } from '../domain/types'
+import { bodyweightIdFor } from './store'
 
 const DAY = 86_400_000
+
+/** Local calendar date key ('YYYY-MM-DD'), matching BodyweightEntry.date. */
+function dateKey(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
 
 function rx(exerciseId: string, sets: number, repMin: number, repMax: number, extra: Partial<RoutineExercise> = {}): RoutineExercise {
   return { id: newId(), exerciseId, sets, repMin, repMax, ...extra }
@@ -107,13 +115,34 @@ export function demoData(now = Date.now()): ExportData {
     })
   }
 
+  // ~8 weeks of bodyweight, every 2–3 days: a gentle downward trend plus deterministic noise.
+  const bodyweight: BodyweightEntry[] = []
+  let measuredDaysAgo = 56
+  for (let index = 0; measuredDaysAgo >= 0; index++) {
+    const measuredAt = now - measuredDaysAgo * DAY
+    const trend = 83.4 - (56 - measuredDaysAgo) * 0.045
+    const wobble = (((index * 37) % 11) - 5) / 25 // −0.2 … +0.2 kg
+    const weightKg = Math.round((trend + wobble) * 10) / 10
+    const date = dateKey(measuredAt)
+    bodyweight.push({ id: bodyweightIdFor(date), date, weightKg, updatedAt: measuredAt })
+    measuredDaysAgo -= 2 + (index % 2) // 2, 3, 2, 3 … days apart
+  }
+  // Prefill today's quick log too, even if the 2–3 day cadence skipped it.
+  const today = dateKey(now)
+  if (!bodyweight.some((e) => e.date === today)) {
+    const weightKg = Math.round((bodyweight[bodyweight.length - 1].weightKg - 0.1) * 10) / 10
+    bodyweight.push({ id: bodyweightIdFor(today), date: today, weightKg, updatedAt: now })
+  }
+  bodyweight.sort((a, b) => b.date.localeCompare(a.date))
+
   return {
     version: 1,
     exportedAt: now,
-    settings: { ...defaultSettings(), activeRoutineId: routine.id, bodyweightKg: 80 },
+    settings: { ...defaultSettings(), activeRoutineId: routine.id, bodyweightKg: bodyweight[0]?.weightKg ?? 80 },
     routines: [routine],
     workouts,
     customExercises: [],
     exerciseMeta: [],
+    bodyweight,
   }
 }

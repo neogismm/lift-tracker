@@ -2,7 +2,7 @@
 //   localStore.ts      — localStorage, no login. Used in dev/tests and when Firebase isn't configured.
 //   firestoreStore.ts  — Firestore with offline cache.
 // UI code must only use this interface (via ./hooks), never Firestore directly.
-import type { Exercise, ExerciseMeta, ExportData, Routine, Settings, Workout } from '../domain/types'
+import type { BodyweightEntry, Exercise, ExerciseMeta, ExportData, Routine, Settings, Workout } from '../domain/types'
 
 export interface DataSnapshot {
   /** False until the first load finishes. Screens should show a spinner until true. */
@@ -14,6 +14,8 @@ export interface DataSnapshot {
   workouts: Workout[]
   customExercises: Exercise[]
   exerciseMeta: Record<string, ExerciseMeta>
+  /** Optional so stores written before the bodyweight log still read. Sorted by date, newest first. */
+  bodyweight?: BodyweightEntry[]
 }
 
 /**
@@ -34,7 +36,67 @@ export interface Store {
   saveCustomExercise(exercise: Exercise): void
   deleteCustomExercise(id: string): void
   saveExerciseMeta(meta: ExerciseMeta): void
+  /** One entry per date: the id is derived from `entry.date`, so saving the same day replaces it. */
+  saveBodyweight(entry: BodyweightEntry): void
+  deleteBodyweight(id: string): void
 
   /** Wipes all user data and replaces it with `data` (import). */
   replaceAll(data: ExportData): Promise<void>
+}
+
+// ---------- bodyweight helpers (shared by both stores) ----------
+
+/** Deterministic document id: one entry per local calendar day. */
+export function bodyweightIdFor(date: string): string {
+  return `bw-${date}`
+}
+
+/** Newest first. */
+export function compareBodyweight(a: BodyweightEntry, b: BodyweightEntry): number {
+  return b.date.localeCompare(a.date)
+}
+
+/** Newest first. */
+export function sortBodyweight(entries: BodyweightEntry[]): BodyweightEntry[] {
+  return [...entries].sort(compareBodyweight)
+}
+
+/**
+ * Import boundary: deterministic ids and one entry per date (the newest `updatedAt` wins), newest
+ * first. Keeps saveBodyweight's replace-by-date promise even if a file stored other ids.
+ */
+export function normalizeBodyweight(entries: readonly BodyweightEntry[]): BodyweightEntry[] {
+  const byDate = new Map<string, BodyweightEntry>()
+  for (const entry of entries) {
+    const normalized = { ...entry, id: bodyweightIdFor(entry.date) }
+    const current = byDate.get(normalized.date)
+    if (!current || normalized.updatedAt >= current.updatedAt) byDate.set(normalized.date, normalized)
+  }
+  return [...byDate.values()].sort(compareBodyweight)
+}
+
+/** The most recent measurement, or undefined when there is none. */
+export function newestBodyweight(entries: readonly BodyweightEntry[]): BodyweightEntry | undefined {
+  let newest: BodyweightEntry | undefined
+  for (const e of entries) if (!newest || e.date > newest.date) newest = e
+  return newest
+}
+
+/**
+ * Settings change that keeps `bodyweightKg` equal to the newest bodyweight entry (older screens read
+ * it), or null when it is already in sync. An empty log leaves the old value alone: exports made
+ * before the log existed still carry a meaningful bodyweight there.
+ */
+export function bodyweightSettingsPatch(
+  settings: Settings,
+  entries: readonly BodyweightEntry[],
+): { bodyweightKg: number } | null {
+  const weight = newestBodyweight(entries)?.weightKg
+  return weight === undefined || weight === settings.bodyweightKg ? null : { bodyweightKg: weight }
+}
+
+/** Applies `bodyweightSettingsPatch` and stamps the settings document. */
+export function withBodyweightSettings(settings: Settings, entries: readonly BodyweightEntry[], now: number): Settings {
+  const patch = bodyweightSettingsPatch(settings, entries)
+  return patch ? { ...settings, ...patch, updatedAt: now } : settings
 }

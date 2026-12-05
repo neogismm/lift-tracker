@@ -1,13 +1,27 @@
 import { defaultSettings } from '../domain/defaults'
 import type { ExportData } from '../domain/types'
-import type { DataSnapshot, Store } from './store'
+import {
+  bodyweightIdFor,
+  normalizeBodyweight,
+  sortBodyweight,
+  withBodyweightSettings,
+  type DataSnapshot,
+  type Store,
+} from './store'
 
 const KEY = 'tracker:v1'
 
 type Persisted = Omit<DataSnapshot, 'ready'>
 
 function emptyData(): Persisted {
-  return { settings: defaultSettings(), routines: [], workouts: [], customExercises: [], exerciseMeta: {} }
+  return {
+    settings: defaultSettings(),
+    routines: [],
+    workouts: [],
+    customExercises: [],
+    exerciseMeta: {},
+    bodyweight: [],
+  }
 }
 
 function sortData(d: Persisted): Persisted {
@@ -15,6 +29,7 @@ function sortData(d: Persisted): Persisted {
     ...d,
     routines: [...d.routines].sort((a, b) => a.name.localeCompare(b.name)),
     workouts: [...d.workouts].sort((a, b) => b.startedAt - a.startedAt),
+    bodyweight: sortBodyweight(d.bodyweight ?? []),
   }
 }
 
@@ -48,6 +63,12 @@ export function createLocalStore(storage: Storage | undefined = globalThis.local
   const upsert = <T extends { id: string }>(list: T[], item: T) =>
     list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]
 
+  /** Writes the bodyweight list and keeps Settings.bodyweightKg pointing at the newest entry. */
+  function commitBodyweight(bodyweight: Persisted['bodyweight']) {
+    const sorted = sortBodyweight(bodyweight ?? [])
+    commit({ ...data, bodyweight: sorted, settings: withBodyweightSettings(data.settings, sorted, now()) })
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -78,13 +99,21 @@ export function createLocalStore(storage: Storage | undefined = globalThis.local
     saveExerciseMeta(meta) {
       commit({ ...data, exerciseMeta: { ...data.exerciseMeta, [meta.exerciseId]: { ...meta, updatedAt: now() } } })
     },
+    saveBodyweight(entry) {
+      commitBodyweight(upsert(data.bodyweight ?? [], { ...entry, id: bodyweightIdFor(entry.date), updatedAt: now() }))
+    },
+    deleteBodyweight(id) {
+      commitBodyweight((data.bodyweight ?? []).filter((e) => e.id !== id))
+    },
     async replaceAll(d: ExportData) {
+      const bodyweight = normalizeBodyweight(d.bodyweight ?? [])
       commit({
-        settings: { ...defaultSettings(), ...d.settings },
+        settings: withBodyweightSettings({ ...defaultSettings(), ...d.settings }, bodyweight, now()),
         routines: d.routines,
         workouts: d.workouts,
         customExercises: d.customExercises,
         exerciseMeta: Object.fromEntries(d.exerciseMeta.map((m) => [m.exerciseId, m])),
+        bodyweight,
       })
     },
   }
