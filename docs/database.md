@@ -39,7 +39,6 @@ the CLI import, or a migration. Reads are always safe.
 | Object | What it is |
 | --- | --- |
 | `auth.users` | Supabase Auth accounts. `id` is the owner key used everywhere. |
-| `public.allowed_users` | Invite list. Signing in is possible without an invite, but RLS and the sync RPCs deny access. |
 | `public.settings` | One `Settings` document per user (`id = 'settings'`). |
 | `public.routines` | Routine documents (templates: days and exercises). |
 | `public.workouts` | Workout documents (logged sessions: exercises and sets). |
@@ -106,6 +105,8 @@ The client's `updatedAt` + last-write-wins rule (below) makes collisions determi
   deletes that field; `updatedAt` is kept at the newest of the stored and incoming values.
 - Collections map to tables: `meta → settings`, `routines → routines`, `workouts → workouts`,
   `exercises → custom_exercises`, `exerciseMeta → exercise_meta`, `bodyweight → bodyweight`.
+- One document (the `data` object) may be at most **256 KB** (262144 bytes). `apply_ops` rejects a
+  larger one with SQLSTATE **22023** before writing anything; real documents are a few KB.
 
 `pull_changes(since)` returns live documents when `since` is null, and everything changed since the
 cursor otherwise. It deliberately re-includes the minute before `since` (`synced_at > since - 1
@@ -115,30 +116,22 @@ back. Tombstones are included when a cursor is passed, so devices learn about de
 
 ### Access control
 
-- `allowed_users` is the invite list (lower-case email primary key). `public.is_allowed()` checks
-  `lower(auth.jwt() ->> 'email')`.
-- Every document table has RLS enabled and one policy for `authenticated`:
-  `user_id = auth.uid() and is_allowed()`. There is no policy for `anon`.
-- `apply_ops`/`pull_changes` are `security invoker`; they also explicitly raise SQLSTATE **42501**
-  for signed-out or uninvited accounts. The client shows an access-denied screen.
-- `allowed_users` has RLS enabled and no policies; API roles also have no table grants, so it is not
-  readable through PostgREST at all. Edit it through Studio/SQL or `npm run db -- invite`.
-- Invite matching is case-insensitive: the list stores lower-case, and `is_allowed()` lower-cases
-  the JWT email. Auth providers may return mixed-case emails.
+Sign-in is open: anyone with a Google account can use the app, and each user only ever sees their
+own rows. There is no allowlist to maintain.
 
-Adding a user is a two-step operation: they must have an `auth.users` account (sign in once or be
-created by an admin) **and** their lower-case email must be in `allowed_users`. `npm run db --
-users` shows both.
+- Every document table has RLS enabled and one policy for `authenticated`:
+  `using (user_id = auth.uid()) with check (user_id = auth.uid())`. There is no policy for `anon`.
+- Direct table access through PostgREST is filtered by that policy: selecting or updating another
+  user's row returns nothing, and inserting a row owned by someone else fails with 42501.
+- `apply_ops`/`pull_changes` are `security invoker`; they also explicitly raise SQLSTATE **42501**
+  when there is no signed-in user. They are not executable by `anon` at all. The client shows an
+  access-denied screen.
+- A document may be at most 256 KB; see the sync rules above.
+
+A new account starts empty, so there is nothing to provision. Deleting an account in Supabase Auth
+cascades to its documents.
 
 ## Schema reference
-
-### `public.allowed_users`
-
-| Column | Type | Meaning |
-| --- | --- | --- |
-| `email` | `text` PK | Lower-case account email; `check (email = lower(email))`. |
-| `note` | `text` | Who/what the invite is for. |
-| `added_at` | `timestamptz` | When the invite was added. |
 
 ### Document tables
 
@@ -181,9 +174,8 @@ kettlebell | machine | cable | bodyweight | band | other`. Muscles: `abdominals`
 
 | Function | Purpose |
 | --- | --- |
-| `public.apply_ops(ops jsonb) returns jsonb` | Applies set/delete/merge ops for the caller in one transaction. Returns `{"stale":[{"collection","key"},…]}`. Raises 42501 if not signed in/invited; 22023 for malformed ops. |
+| `public.apply_ops(ops jsonb) returns jsonb` | Applies set/delete/merge ops for the caller in one transaction. Returns `{"stale":[{"collection","key"},…]}`. Raises 42501 if not signed in; 22023 for malformed ops or a document over 256 KB. |
 | `public.pull_changes(since timestamptz default null) returns table(collection, key, data, deleted, synced_at)` | Caller's documents across all collections, oldest change first. Null = live documents; a cursor includes tombstones and the 1-minute overlap. |
-| `public.is_allowed() returns boolean` | Invite check against the JWT email. |
 | `public.sync_table(collection text) returns text` | Collection name → table name mapping used by `apply_ops`. |
 
 `apply_ops` and `pull_changes` are the **only** client write/read paths for synced data. Do not grant
@@ -202,7 +194,7 @@ Tombstones are excluded from every view. All timestamps are `timestamptz` (UTC).
 
 ### `reporting.users`
 
-`user_id, email, created_at, last_sign_in_at, invited`
+`user_id, email, created_at, last_sign_in_at`
 
 ### `reporting.workouts`
 
@@ -431,15 +423,13 @@ order by email, routine_name, day_position, exercise_position;
 ```
 
 More starters: `reporting.exercise_notes_goals` for notes/goals, `reporting.custom_exercises` for
-user-created exercises, `reporting.users` for accounts/invites.
+user-created exercises, `reporting.users` for accounts.
 
 ### Useful direct SQL (not reporting)
 
 ```sql
--- Invite status of every account
-select u.email, u.last_sign_in_at, (a.email is not null) as invited
-from auth.users u left join public.allowed_users a on a.email = lower(u.email)
-order by u.email;
+-- Every account and when it last signed in
+select id, email, created_at, last_sign_in_at from auth.users order by email;
 
 -- Raw document (for debugging a sync issue)
 select id, updated_at, deleted, synced_at, jsonb_pretty(data)
@@ -452,24 +442,19 @@ select 'routines', id, updated_at, deleted, synced_at from public.routines where
 order by synced_at desc;
 ```
 
-## Invites
+## Accounts
+
+Sign-in is open: anyone can sign in with Google (or email/password on the local stack) and use the
+app. Each user can only read and change their own rows, enforced by RLS and the sync RPCs; a new
+account starts empty.
 
 ```bash
-npm run db -- invite friend@example.com "Sam"
-npm run db -- uninvite friend@example.com
-npm run db -- users
+npm run db -- users              # accounts, last sign-in, workout counts
+npm run db -- users --json
 ```
 
-Or in Studio:
-
-```sql
-insert into public.allowed_users (email, note) values (lower('friend@example.com'), 'Sam')
-on conflict (email) do update set note = excluded.note;
-```
-
-The person still needs an `auth.users` account. The app signs in with Google (or email/password in
-local dev); `allowed_users` only gates access after authentication. Removing an invite immediately
-blocks `apply_ops`/`pull_changes` and hides all rows via RLS; existing documents are kept.
+To create or delete accounts, use Studio → Authentication, the Supabase Auth admin API, or Google
+sign-in. Deleting an account cascades to its documents.
 
 ## Export and import
 
@@ -519,8 +504,8 @@ Workflow: `.github/workflows/db-backup.yml`.
   `?sslmode=require`. GitHub-hosted runners have no IPv6, and the direct `db.<ref>.supabase.co` host
   is IPv6-only; the pooler is IPv4. Do not use the transaction pooler for `pg_dump`.
 - Dumps:
-  - `public` + `reporting` schema and data (documents, invite list, sync functions, views,
-    comments, RLS policies, exercise library);
+  - `public` + `reporting` schema and data (documents, sync functions, views, comments, RLS
+    policies, exercise library);
   - `auth.users` data only, so user ids survive;
   - `restore-post.sql`: grants/revokes + realtime publication membership.
 - Gzips and uploads all three as `db-backup-<run number>` with **90-day retention**. The daily run
@@ -559,7 +544,7 @@ select count(*) from auth.users;
 select count(*) from public.workouts;
 select count(*) from reporting.exercise_library;
 select count(*) from reporting.workouts;
-select email, invited from reporting.users order by email;
+select user_id, email, last_sign_in_at from reporting.users order by email;
 ```
 
 Caveats:
@@ -641,12 +626,12 @@ The app itself can run without Supabase (`VITE_STORE=local` or no `.env.local`):
 and `/?demo` for demo history. That path does not touch these tables.
 
 Database tests are deliberately separate from `npm run check`: they need Docker and the running
-stack. They create users through the admin API (`db-test-*@example.test`), invite them, exercise
+stack. They create users through the admin API (`db-test-*@example.test`), exercise
 RLS/sync/CLI/reporting behaviour, and delete the users afterwards. If a run is interrupted, remove
 leftovers:
 
 ```sql
-delete from public.allowed_users where email like 'db-test-%@example.test';
+select id, email from auth.users where email like 'db-test-%@example.test';
 -- then delete the matching auth users in Studio or the admin API
 ```
 
@@ -655,7 +640,6 @@ delete from public.allowed_users where email like 'db-test-%@example.test';
 - `reporting` views are **not** read-only by accident: they are read-only because API roles have no
   privileges and the schema is not exposed. Never grant them to `anon`/`authenticated`; they expose
   every user's email and workouts.
-- `public.allowed_users` has RLS with no policies and no API grants.
 - `service_role` bypasses RLS. Treat its key as a production secret; never ship it in the app.
 - The anon/publishable key is safe to ship; it only gets what RLS and function grants allow.
 - Backups and exports contain personal data (emails, bodyweights, notes) and password hashes. Treat

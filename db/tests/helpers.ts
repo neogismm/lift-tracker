@@ -2,7 +2,7 @@
 //
 // Tests talk to the local Supabase stack. Connection details come from the environment when set,
 // otherwise from `npx supabase status -o env`, so `npm run test:db` works out of the box after
-// `npx supabase start`. They create throwaway auth users (invite-only still applies) and clean up.
+// `npx supabase start`. They create throwaway auth users and clean up.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -110,21 +110,8 @@ export async function signInAs(user: TestUser): Promise<SupabaseClient> {
   return client
 }
 
-export async function invite(user: TestUser | string, note?: string): Promise<void> {
-  const email = (typeof user === 'string' ? user : user.email).toLowerCase()
-  await db()`
-    insert into public.allowed_users (email, note) values (${email}, ${note ?? null})
-    on conflict (email) do update set note = coalesce(excluded.note, public.allowed_users.note)
-  `
-}
-
-/** Best-effort cleanup: invite row and auth user (documents cascade). */
+/** Best-effort cleanup: auth user (documents cascade). */
 export async function cleanupUser(user: TestUser): Promise<void> {
-  try {
-    await db()`delete from public.allowed_users where email = ${user.email.toLowerCase()}`
-  } catch {
-    // The DB may already be gone; deleting the auth user is the important part.
-  }
   try {
     await admin().auth.admin.deleteUser(user.id)
   } catch {

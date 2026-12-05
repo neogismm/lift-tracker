@@ -1,6 +1,6 @@
 # Lift Tracker — agent guide
 
-Personal, single-user workout tracker PWA. React 19 + TypeScript + Vite, react-router (`'react-router'`), Tailwind 4,
+Personal workout tracker PWA. React 19 + TypeScript + Vite, react-router (`'react-router'`), Tailwind 4,
 Recharts, Firebase (Auth + Firestore + Hosting), Vitest. Dark, mobile-first UI (`max-w-2xl`).
 
 ## Architecture
@@ -20,10 +20,10 @@ open `/?demo` to load demo history (replaces local data).
 
 ## Data
 Synced data lives in Supabase Postgres: six document tables (`user_id, id, data jsonb, updated_at,
-deleted, synced_at`) written through `apply_ops`/`pull_changes`, plus `allowed_users` (invite list)
-and the read-only `reporting` views for SQL. Query with Studio or `npm run db -- sql "…"`; database
-tests are `npm run test:db` (needs the local stack). See [docs/database.md](docs/database.md).
-Library SQL: `npm run db:gen-library`.
+deleted, synced_at`) written through `apply_ops`/`pull_changes`, plus the read-only `reporting` views
+for SQL. Sign-in is open (Google); RLS keeps each user to their own rows. A document is capped at
+256 KB. Query with Studio or `npm run db -- sql "…"`; database tests are `npm run test:db` (needs the
+local stack). See [docs/database.md](docs/database.md). Library SQL: `npm run db:gen-library`.
 
 ## Commit & deploy
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
