@@ -25,6 +25,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
+        // Firebase reserved URLs (/__/auth/handler for sign-in) must reach the network, not the SPA shell.
+        navigateFallbackDenylist: [/^\/__\//],
         runtimeCaching: [
           {
             // Exercise images from free-exercise-db.
@@ -43,6 +45,8 @@ export default defineConfig({
   server: { host: true },
   test: {
     environment: 'node',
+    // Tests always use the local store, even when .env.local configures Firebase.
+    env: { VITE_STORE: 'local' },
     include: ['src/**/*.test.{ts,tsx}'],
   },
 })
