@@ -34,7 +34,7 @@ import { useWakeLock } from './useWakeLock'
 import { useWorkoutDraft } from './useWorkoutDraft'
 
 function fallbackExercise(id: string): Exercise {
-  return { id, name: 'Unknown exercise', kind: 'weight_reps', equipment: 'other', primaryMuscles: [], secondaryMuscles: [], perHand: false, isCustom: true }
+  return { id, name: 'Deleted exercise', kind: 'weight_reps', equipment: 'other', primaryMuscles: [], secondaryMuscles: [], perHand: false, isCustom: true }
 }
 
 // The engines are other tickets' code; a bug there must never take the logger down.

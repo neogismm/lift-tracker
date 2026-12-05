@@ -49,6 +49,21 @@ export default defineConfig({
     }),
   ],
   server: { host: true },
+  build: {
+    // firebase (~190 kB gz) and the lazily loaded exercise instructions are known-large chunks.
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        // Vendor chunks change rarely, so they stay cached across deploys.
+        codeSplitting: {
+          groups: [
+            { name: 'firebase', test: /node_modules[\\/](@firebase|firebase)[\\/]/ },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: 'node',
     // Tests always use the local store, even when .env.local configures Firebase.

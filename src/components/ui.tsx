@@ -1,5 +1,5 @@
 // Shared UI primitives. Keep this small; feature-specific components live with their feature.
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -71,26 +71,42 @@ export function NumberInput({
   value,
   onValueChange,
   className = '',
+  onBlur,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
   value: number | undefined
   onValueChange: (v: number | undefined) => void
 }) {
+  // Keep the typed text so partial input like "62." or "-" survives re-renders; fall back to
+  // `value` whenever it changes from outside (the text no longer parses to it).
+  const [text, setText] = useState<string | null>(null)
+  const parsed = text === null ? undefined : parseNumberText(text)
+  const shown = text !== null && (Number.isNaN(parsed) || parsed === value) ? text : (value ?? '')
   return (
     <input
       type="text"
       inputMode="decimal"
       className={`h-10 w-full rounded-lg border border-border bg-surface-2 px-2 text-center tabular-nums text-text placeholder:text-muted focus:border-accent focus:outline-none ${className}`}
-      value={value ?? ''}
+      value={shown}
       onChange={(e) => {
-        const raw = e.target.value.replace(',', '.').trim()
-        if (raw === '') return onValueChange(undefined)
-        const n = Number(raw)
+        const raw = e.target.value.replace(',', '.')
+        setText(raw)
+        const n = parseNumberText(raw)
         if (!Number.isNaN(n)) onValueChange(n)
+      }}
+      onBlur={(e) => {
+        setText(null)
+        onBlur?.(e)
       }}
       {...props}
     />
   )
+}
+
+/** '' → undefined, invalid → NaN. */
+function parseNumberText(raw: string): number | undefined {
+  const t = raw.trim()
+  return t === '' ? undefined : Number(t)
 }
 
 /** Bottom sheet on phones, centered dialog on wide screens. */

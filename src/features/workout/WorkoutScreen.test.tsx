@@ -62,24 +62,27 @@ describe('Workout logger', () => {
 
     // Every exercise card renders, with "previous" from the demo history (no "—" placeholders for working sets).
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([
-      'Barbell Bench Press - Medium Grip',
-      'Dumbbell Shoulder Press',
-      'Side Lateral Raise',
-      'Dips - Triceps Version',
+      'Bench Press (Barbell)',
+      'Shoulder Press (Dumbbell)',
+      'Lateral Raise (Dumbbell)',
+      'Triceps Dip',
     ])
     const copyButtons = screen.getAllByRole('button', { name: 'Copy previous' })
     expect(copyButtons.length).toBe(12)
     for (const b of copyButtons) expect(b.textContent).not.toBe('—')
 
-    // Tick the first bench set with empty inputs → placeholder (previous) values are copied in.
+    // Tick the first bench set with empty inputs → placeholder values (the progression suggestion:
+    // same weight, one more rep in the demo history) are copied in.
     const lastBench = store
       .getSnapshot()
       .workouts.find((x) => x.endedAt && x.exercises.some((e) => e.exerciseId === BENCH))!
       .exercises.find((e) => e.exerciseId === BENCH)!
       .sets.filter((s) => s.type === 'working')[0]
+    const repsPlaceholder = Number(screen.getAllByLabelText('Reps')[0].getAttribute('placeholder'))
+    expect(repsPlaceholder).toBe(lastBench.reps! + 1)
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark set done' })[0])
     const benchSet = saved(w.id).exercises[0].sets[0]
-    expect(benchSet).toMatchObject({ done: true, weightKg: lastBench.weightKg, reps: lastBench.reps })
+    expect(benchSet).toMatchObject({ done: true, weightKg: lastBench.weightKg, reps: repsPlaceholder })
 
     // Type reps into the second set but don't tick it → finishing asks.
     const reps = screen.getAllByLabelText('Reps')[1]
@@ -98,7 +101,7 @@ describe('Workout logger', () => {
     expect(finished.endedAt).toBeGreaterThan(0)
     expect(finished.exercises).toHaveLength(1) // empty exercises dropped
     expect(finished.exercises[0].sets.map((s) => [s.weightKg, s.reps, s.done])).toEqual([
-      [lastBench.weightKg, lastBench.reps, true],
+      [lastBench.weightKg, repsPlaceholder, true],
       [lastBench.weightKg, 7, true], // weight filled from the placeholder
     ])
   })
