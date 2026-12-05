@@ -82,6 +82,17 @@ describe('db CLI', () => {
     expect(parsed.workouts[0].exercises).toHaveLength(2)
   })
 
+  it('exports a user with no data at all (every collection empty)', async () => {
+    const empty = await createTestUser('db-cli-empty')
+    users.push(empty)
+    const file = join(tempDir, 'empty.json')
+    const result = runCli(['export', empty.email, file])
+    expect(result.status, result.stderr).toBe(0)
+    const parsed = parseImport(readFileSync(file, 'utf8'))
+    expect(parsed.workouts).toEqual([])
+    expect(parsed.customExercises).toEqual([])
+  })
+
   it('round-trips an export through import into another user', () => {
     const imported = runCli(['import', bob.email, exportFile, '--yes'])
     expect(imported.status, imported.stderr).toBe(0)

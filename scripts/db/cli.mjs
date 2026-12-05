@@ -164,7 +164,8 @@ async function cmdExport(sql, positional) {
     union all
     select 'bodyweight', id, data from public.bodyweight where user_id = ${user.id} and not deleted
   `
-  const by = Object.fromEntries(docs.map((row) => [row.collection, []]))
+  // Every collection, even empty ones (a user with no custom exercises still exports).
+  const by = { settings: [], routines: [], workouts: [], custom_exercises: [], exercise_meta: [], bodyweight: [] }
   for (const row of docs) by[row.collection].push(row.data)
 
   const settings = by.settings.length ? { ...defaultSettings(), ...by.settings[0] } : defaultSettings()
