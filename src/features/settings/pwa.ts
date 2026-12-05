@@ -79,7 +79,7 @@ export async function applyUpdate(): Promise<void> {
   else location.reload()
 }
 
-/** Short build id taken from the hashed bundle name (`index-AbC123xy.js`); undefined in dev. */
-export function buildId(): string | undefined {
-  return /-([\w-]{8})\.js$/.exec(new URL(import.meta.url).pathname)?.[1]
+/** "v1.0.8": the patch number counts deploys. */
+export function appVersion(): string {
+  return `v${__APP_VERSION__}`
 }
