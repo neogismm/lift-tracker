@@ -2,6 +2,7 @@
 // Rules are specified in docs/SPEC.md#progression-engine.
 import type { ExerciseSession } from '../history'
 import type { Exercise, Unit } from '../types'
+import { suggest } from './engine'
 
 export interface ProgressionTarget {
   sets: number
@@ -49,6 +50,6 @@ export interface Suggestion {
 }
 
 /** Null = no suggestion (first time doing the exercise, or distance exercises). */
-export function suggestNext(_input: SuggestInput): Suggestion | null {
-  return null // TODO(T6)
+export function suggestNext(input: SuggestInput): Suggestion | null {
+  return suggest(input)
 }
