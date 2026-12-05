@@ -57,7 +57,7 @@ export function AccountSection() {
         }}
         onClose={() => setConfirm(false)}
       >
-        <p>Your data stays in your account. Changes made while offline that haven't synced yet may be lost.</p>
+        <p>This signs out this device only. Your data stays in your account. Changes made while offline that haven't synced yet may be lost.</p>
       </ConfirmSheet>
     </Section>
   )
