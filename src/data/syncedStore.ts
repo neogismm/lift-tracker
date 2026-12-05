@@ -1,24 +1,22 @@
-// Implements Store on Firestore with offline persistence.
+// Implements Store on top of any cloud backend that can deliver document changes.
 //
-// Layout: users/{uid}/meta/settings, users/{uid}/{routines|workouts|exercises|exerciseMeta|bodyweight}/{id}.
+// Layout: one "document" per item, keyed by its id, in six collections: meta/settings plus
+// routines, workouts, exercises, exerciseMeta and bodyweight.
 //
 // How it works
-// - One onSnapshot listener per collection (+ the settings doc), attached when a user signs in and
-//   detached on sign-out. `ready` turns true once all six delivered a first snapshot (cache counts).
+// - One listener per collection (+ the settings doc), attached when a user signs in and detached
+//   on sign-out. `ready` turns true once all six delivered a first snapshot (cache counts).
 // - Writes are optimistic and synchronous from the UI's point of view: they go into a `pending`
-//   overlay immediately (so `save(); navigate()` finds the item) and are sent to Firestore without
-//   awaiting. The overlay entry is dropped once Firestore's own (latency-compensated) view shows the
-//   same value, when the server acknowledges the write, or when the write fails (rollback).
+//   overlay immediately (so `save(); navigate()` finds the item) and are handed to the backend
+//   without awaiting. The overlay entry is dropped once the backend's own (latency-compensated)
+//   view shows the same value, when the server acknowledges the write, or when it fails (rollback).
 // - Item objects keep their identity until their content changes, and each collection's array is only
 //   rebuilt when that collection changed, so useSyncExternalStore/useMemo consumers stay cheap.
 //
-// The sync logic (createSyncedStore) is independent of Firebase and tested with a fake backend.
-import { onAuthStateChanged } from 'firebase/auth'
-import { collection, deleteDoc, deleteField, doc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore'
-import { reportAccessDenied } from '../auth/session'
+// This module is Firebase/Supabase-free on purpose: src/data/supabaseStore.ts supplies the
+// SyncBackend and the tests use a fake one.
 import { defaultSettings } from '../domain/defaults'
 import type { BodyweightEntry, Exercise, ExerciseMeta, Routine, Settings, Workout } from '../domain/types'
-import { getFirebase } from '../firebase'
 import {
   bodyweightIdFor,
   bodyweightSettingsPatch,
@@ -46,11 +44,11 @@ export type BatchOp =
   | { type: 'set'; collection: DocCollection; key: string; data: Data }
   | { type: 'delete'; collection: DocCollection; key: string }
 
-/** The slice of Firebase the store needs. A fake implements it in tests. */
+/** The slice of a cloud backend the store needs. A fake implements it in tests. */
 export interface SyncBackend {
   /** Calls back with the signed-in uid (or null) now-ish and on every change. */
   onUserChanged(cb: (uid: string | null) => void): () => void
-  /** Listens to users/{uid}/{collection}; the first call delivers every document. */
+  /** Listens to one collection; the first call delivers every cached/remote document. */
   listen(uid: string, collection: DocCollection, onChanges: (changes: DocChange[]) => void, onError: (e: unknown) => void): () => void
   set(uid: string, collection: DocCollection, key: string, data: Data): Promise<void>
   remove(uid: string, collection: DocCollection, key: string): Promise<void>
@@ -61,9 +59,9 @@ export interface SyncBackend {
 }
 
 export const MAX_BATCH_OPS = 500
-const SETTINGS_KEY = 'settings'
-const COLLECTIONS: DocCollection[] = ['meta', 'routines', 'workouts', 'exercises', 'exerciseMeta', 'bodyweight']
-const KEY_FIELD: Record<CollectionName, 'id' | 'exerciseId'> = {
+export const SETTINGS_KEY = 'settings'
+export const COLLECTIONS: DocCollection[] = ['meta', 'routines', 'workouts', 'exercises', 'exerciseMeta', 'bodyweight']
+export const KEY_FIELD: Record<CollectionName, 'id' | 'exerciseId'> = {
   routines: 'id',
   workouts: 'id',
   exercises: 'id',
@@ -73,7 +71,7 @@ const KEY_FIELD: Record<CollectionName, 'id' | 'exerciseId'> = {
 
 // ---------- Helpers ----------
 
-/** Structural equality that treats `undefined` properties as missing (Firestore drops them). */
+/** Structural equality that treats `undefined` properties as missing (JSON drops them too). */
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
@@ -103,16 +101,6 @@ function withoutUndefined<T extends Data>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T
 }
 
-/** Firestore document ids can't contain '/'. Ids here normally don't, but be safe. */
-export const toDocId = (key: string) => key.replace(/[%/]/g, (c) => encodeURIComponent(c))
-export function fromDocId(id: string): string {
-  try {
-    return decodeURIComponent(id)
-  } catch {
-    return id
-  }
-}
-
 function errorCode(e: unknown): string | undefined {
   return typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : undefined
 }
@@ -127,9 +115,9 @@ interface Pending {
 }
 
 interface Coll {
-  /** Latest data from Firestore's local view (normalized). */
+  /** Latest data from the backend (normalized). */
   remote: Map<string, Data>
-  /** Local writes Firestore's view hasn't reflected yet. */
+  /** Local writes the backend's view hasn't reflected yet. */
   pending: Map<string, Pending>
   /** Effective items = remote overlaid with pending; identity-stable. */
   items: Map<string, Data>
@@ -137,7 +125,7 @@ interface Coll {
 }
 
 export interface SyncedStoreOptions {
-  /** Called when Firestore rejects reads/writes with permission-denied (account not allowed). */
+  /** Called when the backend rejects reads/writes with permission-denied (account not allowed). */
   onAccessDenied?: () => void
   /** Error sink (default console.error). */
   onError?: (message: string, e: unknown) => void
@@ -273,7 +261,7 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
     return s
   }
 
-  /** Drops the overlay entry once the write is acknowledged or failed (Firestore's view is then authoritative). */
+  /** Drops the overlay entry once the write is acknowledged or failed (the backend's view is then authoritative). */
   function settle(forUid: string, name: DocCollection, key: string, s: number, write: Promise<void>, what: string) {
     const done = () => {
       if (forUid !== uid) return
@@ -367,7 +355,7 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
     },
 
     /**
-     * Deletes every document not in `data` and writes everything in `data`, in batches of ≤ 500.
+     * Deletes every document not in `data` and writes everything in `data`, in batches of ≤ MAX_BATCH_OPS.
      * Resolves once the change is applied locally (it syncs in the background, like other writes);
      * batches are atomic individually, not as a whole.
      */
@@ -406,49 +394,4 @@ export function createSyncedStore(backend: SyncBackend, options: SyncedStoreOpti
       }
     },
   }
-}
-
-// ---------- Firestore backend ----------
-
-export function firestoreBackend(): SyncBackend {
-  const { auth, db } = getFirebase()
-  const ref = (uid: string, name: DocCollection, key: string) => doc(db, 'users', uid, name, toDocId(key))
-
-  return {
-    onUserChanged: (cb) => onAuthStateChanged(auth, (user) => cb(user?.uid ?? null)),
-    listen(uid, name, onChanges, onError) {
-      if (name === 'meta') {
-        return onSnapshot(
-          ref(uid, 'meta', SETTINGS_KEY),
-          (snap) => onChanges([{ key: SETTINGS_KEY, data: snap.exists() ? snap.data() : null }]),
-          onError,
-        )
-      }
-      return onSnapshot(
-        collection(db, 'users', uid, name),
-        (snap) =>
-          onChanges(snap.docChanges().map((ch) => ({ key: fromDocId(ch.doc.id), data: ch.type === 'removed' ? null : ch.doc.data() }))),
-        onError,
-      )
-    },
-    set: (uid, name, key, data) => setDoc(ref(uid, name, key), data),
-    remove: (uid, name, key) => deleteDoc(ref(uid, name, key)),
-    mergeSettings(uid, fields) {
-      const keys = Object.keys(fields)
-      const data = Object.fromEntries(keys.map((k) => [k, fields[k] === undefined ? deleteField() : fields[k]]))
-      return setDoc(ref(uid, 'meta', SETTINGS_KEY), data, { mergeFields: keys })
-    },
-    commit(uid, ops) {
-      const batch = writeBatch(db)
-      for (const op of ops) {
-        if (op.type === 'set') batch.set(ref(uid, op.collection, op.key), op.data)
-        else batch.delete(ref(uid, op.collection, op.key))
-      }
-      return batch.commit()
-    },
-  }
-}
-
-export function createFirestoreStore(): Store {
-  return createSyncedStore(firestoreBackend(), { onAccessDenied: reportAccessDenied })
 }

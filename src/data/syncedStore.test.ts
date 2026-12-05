@@ -4,14 +4,12 @@ import type { ExportData, Routine, Workout } from '../domain/types'
 import {
   createSyncedStore,
   deepEqual,
-  fromDocId,
   MAX_BATCH_OPS,
-  toDocId,
   type BatchOp,
   type DocChange,
   type DocCollection,
   type SyncBackend,
-} from './firestoreStore'
+} from './syncedStore'
 
 type Data = Record<string, unknown>
 interface Write {
@@ -399,13 +397,5 @@ describe('helpers', () => {
     expect(deepEqual({ a: 1 }, { a: 2 })).toBe(false)
     expect(deepEqual([1, 2], [1, 2, 3])).toBe(false)
     expect(deepEqual({ a: [] }, { a: {} })).toBe(false)
-  })
-
-  it('doc ids round-trip and never contain a slash', () => {
-    for (const id of ['lib:Barbell_Bench_Press_-_Medium_Grip', 'custom:a/b', '100%/x']) {
-      expect(toDocId(id)).not.toContain('/')
-      expect(fromDocId(toDocId(id))).toBe(id)
-    }
-    expect(toDocId('lib:Squat')).toBe('lib:Squat')
   })
 })
