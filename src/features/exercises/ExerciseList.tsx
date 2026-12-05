@@ -1,0 +1,119 @@
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import type { Exercise } from '../../domain/types'
+import { exerciseSubtitle } from './labels'
+
+const PAGE = 60
+
+/** First letter used for section headers ("#" for digits). */
+function letterOf(name: string): string {
+  const c = name[0]?.toUpperCase() ?? '#'
+  return c >= 'A' && c <= 'Z' ? c : '#'
+}
+
+export function CustomBadge() {
+  return <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">Custom</span>
+}
+
+function RowContent({ exercise }: { exercise: Exercise }) {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate">{exercise.name}</span>
+        {exercise.isCustom && <CustomBadge />}
+      </div>
+      <div className="truncate text-xs text-muted">{exerciseSubtitle(exercise)}</div>
+    </>
+  )
+}
+
+/**
+ * Long exercise list that renders in pages of 60 (more load as you scroll), so ~900 rows stay fast
+ * on a phone. Remount it (key) when the result set changes to start from the top again.
+ * Rows either link (`linkTo`) or call `onSelect`; custom rows get an edit button when `onEdit` is set.
+ */
+export function ExerciseList({
+  exercises,
+  grouped = false,
+  linkTo,
+  onSelect,
+  onEdit,
+  footer,
+}: {
+  exercises: Exercise[]
+  grouped?: boolean
+  linkTo?: (e: Exercise) => string
+  onSelect?: (e: Exercise) => void
+  onEdit?: (e: Exercise) => void
+  footer?: ReactNode
+}) {
+  const [limit, setLimit] = useState(PAGE)
+  const sentinel = useRef<HTMLLIElement>(null)
+  const hasMore = exercises.length > limit
+
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || !hasMore || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + PAGE)
+    }, { rootMargin: '400px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [hasMore, limit])
+
+  const visible = exercises.slice(0, limit)
+  const rowClass = 'block min-w-0 flex-1 px-4 py-2.5 text-left active:bg-surface-2'
+
+  return (
+    <ul>
+      {visible.map((e, i) => {
+        const letter = grouped ? letterOf(e.name) : ''
+        const header = grouped && (i === 0 || letterOf(visible[i - 1].name) !== letter)
+        return (
+          <Fragment key={e.id}>
+            {header && (
+              <li aria-hidden className="px-4 pb-1 pt-4 text-xs font-semibold text-muted">
+                {letter}
+              </li>
+            )}
+            <li className="flex min-h-14 items-center border-b border-border/40">
+              {linkTo ? (
+                <Link to={linkTo(e)} className={rowClass}>
+                  <RowContent exercise={e} />
+                </Link>
+              ) : (
+                <button type="button" className={rowClass} onClick={() => onSelect?.(e)}>
+                  <RowContent exercise={e} />
+                </button>
+              )}
+              {onEdit && e.isCustom && (
+                <button
+                  type="button"
+                  aria-label={`Edit ${e.name}`}
+                  className="mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
+                  onClick={() => onEdit(e)}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" />
+                  </svg>
+                </button>
+              )}
+            </li>
+          </Fragment>
+        )
+      })}
+      {hasMore && (
+        <li ref={sentinel} className="p-3">
+          <button
+            type="button"
+            className="h-10 w-full rounded-lg bg-surface-2 text-sm text-muted active:bg-border"
+            onClick={() => setLimit((l) => l + PAGE * 4)}
+          >
+            Show more ({exercises.length - limit})
+          </button>
+        </li>
+      )}
+      {footer && <li>{footer}</li>}
+    </ul>
+  )
+}
