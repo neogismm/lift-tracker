@@ -52,17 +52,16 @@ describe('AuthGate', () => {
     expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
   })
 
-  it('explains the invite-only denial and offers sign out', () => {
+  it('explains a rejected session and offers sign out', () => {
     h.state.session = { status: 'signedIn', user, denied: true, busy: false, error: null }
     render(<AuthGate>app</AuthGate>)
 
-    expect(screen.getByText(/ada@example\.com/).textContent).toContain('isn’t invited yet')
-    expect(screen.getByText(/Ask the person who shared Lift Tracker/)).toBeTruthy()
+    expect(screen.getByText(/ada@example\.com/).textContent).toContain('Sign out and sign in again')
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(h.signOutUser).toHaveBeenCalledTimes(1)
   })
 
-  it('renders the app when signed in and invited', () => {
+  it('renders the app when signed in', () => {
     h.state.session = { status: 'signedIn', user, denied: false, busy: false, error: null }
     render(<AuthGate>app</AuthGate>)
     expect(screen.getByText('app')).toBeTruthy()

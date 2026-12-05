@@ -15,7 +15,7 @@ export interface SessionUser {
 export interface Session {
   status: 'loading' | 'signedOut' | 'signedIn'
   user: SessionUser | null
-  /** Signed in, but the sync API rejected the account (access is invite-only). */
+  /** Signed in, but the sync API rejected the session (e.g. revoked or invalid token). */
   denied: boolean
   /** A sign-in redirect is in progress. */
   busy: boolean

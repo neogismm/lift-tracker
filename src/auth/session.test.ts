@@ -199,7 +199,7 @@ describe('session', () => {
     expect(h.clearSyncCache).toHaveBeenCalledTimes(1)
   })
 
-  it('marks a signed-in, non-invited account as denied once', async () => {
+  it('marks a signed-in, rejected account as denied once', async () => {
     const s = await loadSession()
     s.getSession()
     emit('INITIAL_SESSION', authSession())

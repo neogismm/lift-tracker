@@ -11,28 +11,7 @@
 --   synced_at   server time of the last change. Clients pull rows changed since their cursor.
 --
 -- Clients write only through apply_ops() and read only through pull_changes() (both run as the
--- caller, so RLS applies). Access is invite-only: the signed-in email must be in allowed_users.
-
--- ---------- Invite list ----------
-
-create table public.allowed_users (
-  email text primary key check (email = lower(email)),
-  note text,
-  added_at timestamptz not null default now()
-);
-comment on table public.allowed_users is 'Invite list: Google accounts (lower-case email) allowed to use the app. Edit via SQL/Studio.';
-alter table public.allowed_users enable row level security;
--- No policies: only the service role / SQL editor can read or change the invite list.
-
-create function public.is_allowed() returns boolean
-language sql stable security definer set search_path = ''
-as $$
-  select exists (
-    select 1 from public.allowed_users a where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
-  )
-$$;
-revoke all on function public.is_allowed() from public, anon;
-grant execute on function public.is_allowed() to authenticated;
+-- caller, so RLS applies). Anyone can sign in (Google); each user sees and changes only their rows.
 
 -- ---------- Document tables ----------
 
@@ -125,9 +104,9 @@ begin
     execute format('create trigger sync_row_guard before insert or update on public.%I for each row execute function public.sync_row_guard()', t);
     execute format('alter table public.%I enable row level security', t);
     execute format(
-      'create policy "owner, invited" on public.%I for all to authenticated '
-      'using (user_id = (select auth.uid()) and (select public.is_allowed())) '
-      'with check (user_id = (select auth.uid()) and (select public.is_allowed()))', t);
+      'create policy "owner only" on public.%I for all to authenticated '
+      'using (user_id = (select auth.uid())) '
+      'with check (user_id = (select auth.uid()))', t);
     execute format('alter publication supabase_realtime add table public.%I', t);
   end loop;
 end
@@ -154,7 +133,7 @@ $$;
 --   {"type":"delete", "collection":"workouts", "key":"w1", "at": 1733400000000}   (ms epoch)
 --   {"type":"merge",  "collection":"meta",     "key":"settings", "data":{…fields…}}  (null deletes a field)
 -- A set/delete older than the stored row is skipped (newest updatedAt wins). Merges always apply,
--- field by field. Returns {"stale":[{"collection","key"},…]} listing the skipped ops so the
+-- field by field. A document may be at most 256 KB (abuse guard; real ones are a few KB). Returns {"stale":[{"collection","key"},…]} listing the skipped ops so the
 -- client can re-pull those documents.
 create function public.apply_ops(ops jsonb) returns jsonb
 language plpgsql security invoker set search_path = ''
@@ -169,9 +148,6 @@ begin
   if uid is null then
     raise exception 'not signed in' using errcode = '42501';
   end if;
-  if not public.is_allowed() then
-    raise exception 'this account is not invited' using errcode = '42501';
-  end if;
   if jsonb_typeof(ops) <> 'array' then
     raise exception 'ops must be a JSON array' using errcode = '22023';
   end if;
@@ -183,6 +159,9 @@ begin
     end if;
     if coalesce(op ->> 'key', '') = '' then
       raise exception 'op without key' using errcode = '22023';
+    end if;
+    if pg_column_size(op -> 'data') > 262144 then
+      raise exception 'document %/% is too large', op ->> 'collection', op ->> 'key' using errcode = '22023';
     end if;
 
     case op ->> 'type'
@@ -246,9 +225,6 @@ declare
 begin
   if uid is null then
     raise exception 'not signed in' using errcode = '42501';
-  end if;
-  if not public.is_allowed() then
-    raise exception 'this account is not invited' using errcode = '42501';
   end if;
   return query
     with changes as (

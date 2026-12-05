@@ -41,10 +41,9 @@ function CloudGate({ children }: { children: ReactNode }) {
   if (session.denied) {
     return (
       <Screen>
-        <h1 className="text-xl font-semibold">Lift Tracker is invite-only</h1>
+        <h1 className="text-xl font-semibold">Your session has expired</h1>
         <p className="mt-2 max-w-xs text-sm text-muted">
-          {session.user?.email ?? 'This account'} isn’t invited yet. Ask the person who shared Lift Tracker with you to add this address, then sign in
-          again.
+          The server didn’t accept the sign-in for {session.user?.email ?? 'this account'}. Sign out and sign in again to keep syncing.
         </p>
         <Button size="lg" className="mt-8 w-full max-w-xs" onClick={() => void signOutUser()}>
           Sign out
