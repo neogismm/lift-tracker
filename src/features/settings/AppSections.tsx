@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui'
 import { Section } from './fields'
-import { applyUpdate, buildId, checkForUpdate, isIos, isStandalone, promptInstall, usePwa, type UpdateCheck } from './pwa'
+import { applyUpdate, appVersion, checkForUpdate, isIos, isStandalone, promptInstall, usePwa, type UpdateCheck } from './pwa'
 
 function ShareIcon() {
   return (
@@ -70,7 +70,6 @@ const CHECK_TEXT: Record<UpdateCheck, string> = {
 export function AboutSection() {
   const { updateReady } = usePwa()
   const [check, setCheck] = useState<UpdateCheck | 'checking' | null>(null)
-  const build = buildId()
 
   async function onCheck() {
     setCheck('checking')
@@ -87,7 +86,8 @@ export function AboutSection() {
         <div>
           <div className="font-medium">Lift Tracker</div>
           <div className="text-muted">
-            {import.meta.env.DEV ? 'Development build' : build ? `Build ${build}` : 'Production build'}
+            {appVersion()}
+            {import.meta.env.DEV && ' (development)'}
           </div>
         </div>
         {!updateReady && (

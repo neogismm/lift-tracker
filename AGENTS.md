@@ -10,6 +10,8 @@ Tailwind 4, Recharts, Supabase (Auth + Postgres + Realtime), Firebase Hosting, V
   offline outbox, pull/realtime), React hooks (`hooks.ts`), exercise library.
 - `src/components/` — shared UI (`ui.tsx`: Button, Card, Sheet…), `Layout`, `ExercisePicker`.
 - `src/pages/` — one file per route; `src/features/<name>/` — that screen's components and helpers.
+- `src/update/` — keeps the installed app on the latest deploy: checked before the first render and after
+  ≥ 10 min away (the service worker is in prompt mode; this decides when to switch). Reloads wait for `store.whenSaved()`.
 - `@supabase/supabase-js` is imported only in `src/supabase.ts`, `src/data/supabase*.ts`, `src/auth/`.
   `src/auth/session.ts` is the one source of "who is signed in" (it stays signed in offline).
 - Colour and motion tokens (`bg-surface`, `text-muted`, `animate-rise`, …) live in `src/index.css`.
@@ -33,6 +35,7 @@ local stack). See [docs/database.md](docs/database.md). Library SQL: `npm run db
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
 2. Commit on a branch (not `main`) with a clear message.
 3. Schema changes: new file in `supabase/migrations/`, test locally, then `npx supabase db push --remote`
-   (needs `SUPABASE_ACCESS_TOKEN`). `npm run deploy` — builds with the Supabase config in `.env.local` and
-   deploys Firebase Hosting.
+   (needs `SUPABASE_ACCESS_TOKEN`). `npm run deploy` — bumps the version (v1.0.N, N counts deploys), builds with
+   the Supabase config in `.env.local`, deploys Firebase Hosting, then commits `Release vX.Y.Z` + tag. Push with
+   `git push --follow-tags`.
 4. Ask the user to check it live at https://lift-tracker-cdab0.firebaseapp.com.

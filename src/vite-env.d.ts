@@ -13,13 +13,10 @@ interface ImportMetaEnv {
    * offline cache and one OAuth redirect URL. Unset in dev.
    */
   readonly VITE_CANONICAL_HOST?: string
-  readonly VITE_FIREBASE_API_KEY?: string
-  readonly VITE_FIREBASE_AUTH_DOMAIN?: string
-  readonly VITE_FIREBASE_PROJECT_ID?: string
-  readonly VITE_FIREBASE_STORAGE_BUCKET?: string
-  readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string
-  readonly VITE_FIREBASE_APP_ID?: string
 }
+
+/** package.json version, e.g. "1.0.8" (the patch number counts deploys). */
+declare const __APP_VERSION__: string
 
 interface ImportMeta {
   readonly env: ImportMetaEnv

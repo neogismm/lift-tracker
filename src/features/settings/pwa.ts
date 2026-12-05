@@ -1,11 +1,10 @@
-// Install prompt + service-worker update state. Listeners are attached when this module is first
-// imported (at app start, since Settings is part of the main bundle), so a `beforeinstallprompt`
-// fired before the user opens Settings isn't lost.
-//
-// We deliberately don't use `virtual:pwa-register/react`: importing it switches vite-plugin-pwa's
-// `injectRegister: 'auto'` off, which would make the service worker register only once Settings
-// mounts. The plugin's injected script keeps registering it on every page load instead.
+// Install prompt state, plus the Settings view of app updates (src/update). Listeners are attached
+// when this module is first imported (at app start, since Settings is part of the main bundle), so a
+// `beforeinstallprompt` fired before the user opens Settings isn't lost.
 import { useSyncExternalStore } from 'react'
+import { appUpdater, useAppUpdate, type UpdateCheck } from '../../update'
+
+export type { UpdateCheck }
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -17,11 +16,9 @@ interface PwaState {
   installPrompt: BeforeInstallPromptEvent | null
   /** `appinstalled` fired during this page's life. */
   installed: boolean
-  /** A new service worker took over (autoUpdate) or is waiting (prompt mode). */
-  updateReady: boolean
 }
 
-let state: PwaState = { installPrompt: null, installed: false, updateReady: false }
+let state: PwaState = { installPrompt: null, installed: false }
 const listeners = new Set<() => void>()
 
 function set(patch: Partial<PwaState>) {
@@ -34,24 +31,16 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l)
 }
 
-const sw: ServiceWorkerContainer | undefined =
-  typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : undefined
-
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => set({ installPrompt: e as BeforeInstallPromptEvent }))
   window.addEventListener('appinstalled', () => set({ installPrompt: null, installed: true }))
 }
 
-if (sw) {
-  // The first install also fires controllerchange (clientsClaim); only a *replacement* is an update.
-  const hadController = Boolean(sw.controller)
-  sw.addEventListener('controllerchange', () => {
-    if (hadController) set({ updateReady: true })
-  })
-}
-
-export function usePwa(): PwaState {
-  return useSyncExternalStore(subscribe, () => state, () => state)
+export function usePwa(): PwaState & { updateReady: boolean } {
+  const pwa = useSyncExternalStore(subscribe, () => state, () => state)
+  /** A new version has downloaded and is waiting (it is also used automatically at the next launch). */
+  const updateReady = useAppUpdate().ready
+  return { ...pwa, updateReady }
 }
 
 export function isStandalone(): boolean {
@@ -80,34 +69,17 @@ export async function promptInstall(): Promise<void> {
   }
 }
 
-export type UpdateCheck = 'unavailable' | 'failed' | 'current' | 'downloading' | 'ready'
-
-export async function checkForUpdate(): Promise<UpdateCheck> {
-  const reg = await sw?.getRegistration()
-  if (!reg) return 'unavailable'
-  try {
-    await reg.update()
-  } catch {
-    return 'failed' // offline or server unreachable
-  }
-  if (reg.waiting && sw?.controller) set({ updateReady: true })
-  if (state.updateReady) return 'ready'
-  return reg.installing ? 'downloading' : 'current'
+export function checkForUpdate(): Promise<UpdateCheck> {
+  return appUpdater ? appUpdater.check() : Promise.resolve('unavailable')
 }
 
-/** Activates a waiting worker if there is one, then reloads. */
+/** Switches to a downloaded version if there is one (storing local writes first), else reloads. */
 export async function applyUpdate(): Promise<void> {
-  const reg = await sw?.getRegistration()
-  if (sw && reg?.waiting) {
-    sw.addEventListener('controllerchange', () => location.reload(), { once: true })
-    reg.waiting.postMessage({ type: 'SKIP_WAITING' })
-    setTimeout(() => location.reload(), 3000)
-    return
-  }
-  location.reload()
+  if (appUpdater) await appUpdater.apply()
+  else location.reload()
 }
 
-/** Short build id taken from the hashed bundle name (`index-AbC123xy.js`); undefined in dev. */
-export function buildId(): string | undefined {
-  return /-([\w-]{8})\.js$/.exec(new URL(import.meta.url).pathname)?.[1]
+/** "v1.0.8": the patch number counts deploys. */
+export function appVersion(): string {
+  return `v${__APP_VERSION__}`
 }
