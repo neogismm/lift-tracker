@@ -38,7 +38,7 @@ uploads data.
 
 ## Commit & deploy
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
-2. Commit on a branch (not `main`) with a clear message.
+2. Commit on a branch (not `main`) and use [Ape Commit](.agents/skills/ape-commit/SKILL.md) to format the message.
 3. Schema changes: new file in `supabase/migrations/`, test locally, then `npx supabase db push --remote`
    (needs `SUPABASE_ACCESS_TOKEN`). `npm run deploy` — bumps the version (v1.0.N, N counts deploys), builds with
    the Supabase config in `.env.local`, deploys Firebase Hosting, then commits `Release vX.Y.Z` + tag. Push with
