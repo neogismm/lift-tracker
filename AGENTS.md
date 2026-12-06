@@ -30,6 +30,11 @@ deleted, synced_at`) written through `apply_ops`/`pull_changes`, plus the read-o
 for SQL. Sign-in is open (Google); RLS keeps each user to their own rows. A document is capped at
 256 KB. Query with Studio or `npm run db -- sql "…"`; database tests are `npm run test:db` (needs the
 local stack). See [docs/database.md](docs/database.md). Library SQL: `npm run db:gen-library`.
+Daily backups run in the private repo `neogismm/lift-tracker-backups`.
+
+This repository is public: never commit `.env*` files (except `.env.example`), connection strings,
+the Supabase project ref, database dumps, exports or real user data, and never add a workflow that
+uploads data.
 
 ## Commit & deploy
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.

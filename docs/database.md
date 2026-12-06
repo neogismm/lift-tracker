@@ -33,12 +33,12 @@ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
 ```
 
 Hosted logins (defined in `supabase/migrations/20261206030000_ops_roles.sql`; passwords are set
-out of band and live only in `.env.db` / the GitHub secret):
+out of band and live only in `.env.db` / the backup repo's GitHub secret):
 
 | Role | Can do | Used by |
 | --- | --- | --- |
 | `lift_agent` | read everything (incl. `auth.users`, `reporting`), insert/update/delete app data in `public`; no DDL | `npm run db`, agents |
-| `lift_backup` | read only | `.github/workflows/db-backup.yml` (`SUPABASE_DB_URL`) |
+| `lift_backup` | read only | the backup workflow in the private backup repo (`SUPABASE_DB_URL`) |
 
 Schema changes never go through these logins: add a migration and run
 `SUPABASE_ACCESS_TOKEN=… npx supabase db push --remote`.
@@ -509,7 +509,9 @@ backup format.
 
 ## Backups and restore
 
-Workflow: `.github/workflows/db-backup.yml`.
+Workflow: `.github/workflows/db-backup.yml` in the **private** repository
+`neogismm/lift-tracker-backups`, not in this one: the backups hold user data and this repository is
+public. Never add a backup workflow here.
 
 - Runs daily at 02:37 UTC and on `workflow_dispatch`.
 - Requires the repository secret `SUPABASE_DB_URL`: the **Session pooler** connection string, with
@@ -523,10 +525,14 @@ Workflow: `.github/workflows/db-backup.yml`.
   - `restore-post.sql`: grants/revokes + realtime publication membership.
 - Gzips and uploads all three as `db-backup-<run number>` with **90-day retention**. The daily run
   also keeps a free-tier project active.
-- Dumps contain emails and password hashes. Keep the repo/artifacts private; copy long-lived backups
-  somewhere else. GitHub artifacts expire.
+- Dumps contain emails and password hashes. Keep the backup repo and artifacts private; copy
+  long-lived backups somewhere else. GitHub artifacts expire.
 
-Manual run: Actions → Database backup → Run workflow, or `gh workflow run db-backup.yml`.
+```bash
+gh workflow run db-backup.yml -R neogismm/lift-tracker-backups          # back up now
+gh run list -R neogismm/lift-tracker-backups -w db-backup.yml           # list runs
+gh run download <run-id> -R neogismm/lift-tracker-backups -D ./restore  # download one
+```
 
 ### Restore into a fresh project
 
