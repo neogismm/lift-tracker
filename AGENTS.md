@@ -43,4 +43,4 @@ uploads data.
    (needs `SUPABASE_ACCESS_TOKEN`). `npm run deploy` — bumps the version (v1.0.N, N counts deploys), builds with
    the Supabase config in `.env.local`, deploys Firebase Hosting, then commits `Release vX.Y.Z` + tag. Push with
    `git push --follow-tags`.
-4. Ask the user to check it live at https://lift-tracker-cdab0.firebaseapp.com.
+4. Ask the user to check it live at https://lift-tracker.smara.fyi.
