@@ -8,6 +8,9 @@ Tailwind 4, Recharts, Supabase (Auth + Postgres + Realtime), Firebase Hosting, V
   progression engine (`suggestNext`, rules in `engine.ts`), analytics (PRs, trends), export/import.
 - `src/data/` — `Store` interface (localStorage, or Supabase via `syncedStore.ts` + `syncEngine.ts`: IndexedDB cache,
   offline outbox, pull/realtime), React hooks (`hooks.ts`), exercise library.
+- Friends (cloud only, online only — no cache/outbox): `src/data/supabaseSocial.ts` wraps the social RPCs,
+  `src/data/social.ts` holds hooks/actions, `src/domain/social.ts` the types. Friends see each other's finished
+  workouts (notes stripped server-side) and custom exercises; nothing else.
 - `src/components/` — shared UI (`ui.tsx`: Button, Card, Sheet…), `Layout`, `ExercisePicker`.
 - `src/pages/` — one file per route; `src/features/<name>/` — that screen's components and helpers.
 - `src/update/` — keeps the installed app on the latest deploy: checked before the first render and after
