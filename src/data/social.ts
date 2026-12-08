@@ -70,7 +70,7 @@ function start() {
   if (started || !socialEnabled) return
   started = true
   let uid: string | null | undefined
-  subscribeSession(() => {
+  const check = () => {
     const s = getSession()
     const next = s.status === 'signedIn' ? (s.user?.uid ?? null) : s.status === 'loading' ? undefined : null
     if (next === uid) return
@@ -81,7 +81,10 @@ function start() {
     state = INITIAL
     if (next) void refreshSocial()
     else listeners.forEach((l) => l())
-  })
+  }
+  // The session only notifies on changes, so also read the current one now.
+  subscribeSession(check)
+  check()
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && uid && Date.now() - lastLoad > STALE_MS) void refreshSocial()
