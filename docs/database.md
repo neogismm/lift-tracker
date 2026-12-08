@@ -57,6 +57,8 @@ the CLI import, or a migration. Reads are always safe.
 | `public.custom_exercises` | User-created `Exercise` documents (ids start with `custom:`). |
 | `public.exercise_meta` | `ExerciseMeta` documents keyed by exercise id: notes, weight step, goal. |
 | `public.bodyweight` | `BodyweightEntry` documents, one per local calendar day (`bw-YYYY-MM-DD`). |
+| `public.profiles` | Opt-in public profile: unique username, display name, avatar, discoverable flag. Written only through `save_my_profile()`. |
+| `public.friendships` | One row per pair: a pending friend request or an accepted friendship. |
 | `reporting.*` | Read-only flattened views over the documents plus the bundled exercise library. **Not exposed through the API.** |
 | `supabase_realtime` publication | The six document tables, so the app can subscribe to `postgres_changes`. |
 
@@ -139,9 +141,13 @@ own rows. There is no allowlist to maintain.
   when there is no signed-in user. They are not executable by `anon` at all. The client shows an
   access-denied screen.
 - A document may be at most 256 KB; see the sync rules above.
+- `public.profiles` and `public.friendships` are different: RLS is on but there are **no policies**
+  and no table grants for `anon`/`authenticated`, so any direct read/write fails with 42501. Clients
+  only use the `security definer` functions in [Friends](#friends), which check `auth.uid()` and the
+  friendship themselves and are executable by `authenticated` only.
 
 A new account starts empty, so there is nothing to provision. Deleting an account in Supabase Auth
-cascades to its documents.
+cascades to its documents, profile and friendships.
 
 ## Schema reference
 
@@ -192,6 +198,62 @@ kettlebell | machine | cable | bodyweight | band | other`. Muscles: `abdominals`
 
 `apply_ops` and `pull_changes` are the **only** client write/read paths for synced data. Do not grant
 ALTER/TRUNCATE etc. to API roles beyond what the existing migration does.
+
+### Friends
+
+Friends are online-only (no local cache, no outbox, no realtime): the screens call the RPCs below
+when they are open. The data is not part of `ExportData` or the sync collections.
+
+Two small normalized tables, not documents:
+
+| `public.profiles` | |
+| --- | --- |
+| `user_id` | `uuid` PK, `auth.users.id`, cascade on delete. One profile per user who opted in. |
+| `username` | Unique handle, `^[a-z0-9_]{3,20}$`, stored lowercase; clients may send any case. |
+| `display_name` | Max 50 chars, may be empty; clients fall back to the username. |
+| `avatar_url` | Copied from the caller's auth metadata on save (`avatar_url`, else `picture`), and only when it starts with `https://`. Never client-supplied. |
+| `discoverable` | Listed in Discover and partial search. False = findable only by exact username (or if already connected). |
+| `created_at`, `updated_at` | Server timestamps. |
+
+| `public.friendships` | |
+| --- | --- |
+| `requester`, `addressee` | `uuid` FKs to `auth.users` (cascade). PK `(requester, addressee)`; a unique index on the unordered pair keeps one row per pair. `requester <> addressee`. |
+| `status` | `pending` \| `accepted`. |
+| `created_at`, `accepted_at` | `accepted_at` is null while pending. |
+
+A declined or cancelled request, and an unfriend, **delete the row**. A request sent in the other
+direction while one is pending accepts it instead of adding a row.
+
+RPCs (`authenticated` only; every one rejects `anon` with 42501). `relation` is
+`none | outgoing | incoming | friends` from the caller's point of view (`self` for yourself in
+`get_profile`):
+
+| Function | Returns |
+| --- | --- |
+| `get_my_profile()` | `user_id, username, display_name, avatar_url, discoverable`; no row before the first save. |
+| `save_my_profile(p_username text, p_display_name text, p_discoverable boolean)` | The same row after a create/update. Trims and lowercases the username; an empty display name is allowed; `p_discoverable` null means true. Errors: 22023 `username_invalid`, 23505 `username_taken`. |
+| `search_profiles(p_query text default '', p_limit int default 30)` | `user_id, username, display_name, avatar_url, relation`. Empty query = discoverable profiles, newest first. Otherwise: discoverable username prefixes / display-name substrings, any exact username, and anyone already connected. Excludes yourself; the query's `%` and `_` are literal. Needs a profile: 22023 `profile_required`. Limit is clamped to 1–100. |
+| `list_connections()` | `user_id, username, display_name, avatar_url, relation, since` — friends and pending requests either way, newest first (`since` = accepted or requested at). |
+| `send_friend_request(p_user uuid)` | The new `relation`. Sending to someone who already asked you accepts and returns `friends`; repeating a request changes nothing. Errors: 22023 `not_found` (yourself, no profile, unknown id), 22023 `too_many_requests` (50 pending outgoing). |
+| `respond_friend_request(p_user uuid, p_accept boolean)` | The new `relation`. Only acts on a pending request **from** `p_user`; decline deletes it. |
+| `remove_connection(p_user uuid)` | `void`. Unfriend, cancel an outgoing request or decline an incoming one; no-op if there is no row. |
+| `get_profile(p_user uuid)` | `user_id, username, display_name, avatar_url, relation`, or no row when the profile is hidden from you (not yourself, not discoverable, not connected). |
+| `friend_workouts(p_user uuid, p_limit int default 1000)` | `id text, data jsonb` — a friend's finished (`endedAt` set), non-deleted workouts, newest `startedAt` first, with `notes` removed from the workout and from every exercise. Raise 42501 `not_friends` for anyone who is not an accepted friend, including a pending request. |
+| `friend_exercises(p_user uuid default null)` | `user_id, id, data jsonb` — non-deleted custom exercises of one friend, or of every friend when null (so their workouts resolve names). Raise 42501 `not_friends` if `p_user` is not a friend. |
+| `friend_feed(p_before bigint default null, p_limit int default 30)` | `user_id, username, display_name, avatar_url, id, started_at, data jsonb` — accepted friends' finished workouts, newest `startedAt` first, notes removed. Page with `p_before` = the last row's `started_at` (ms epoch, strictly less-than). Limit is clamped to 1–100. |
+
+Visibility rules:
+
+- Friends can read **finished workouts** (notes stripped) and **custom exercises**. Their settings,
+  routines, bodyweight, exercise notes/goals, in-progress workouts and tombstones stay private; the
+  document tables keep their owner-only policies, so friend reads never touch the sync API.
+- Any signed-in user can see a **discoverable** profile, or any profile found by its **exact
+  username** (a leading `@` is ignored). Partial search and the empty Discover list only return
+  discoverable profiles plus people you are already connected to.
+- The tables have no grants because the functions enforce the above: a direct `select` could read
+  every profile or friendship, and a direct write could bypass username validation, the avatar
+  metadata rule and the friendship checks. Every function is `security definer` with
+  `set search_path = ''` and reads `auth.uid()` itself.
 
 ## Reporting schema
 
@@ -466,7 +528,7 @@ npm run db -- users --json
 ```
 
 To create or delete accounts, use Studio → Authentication, the Supabase Auth admin API, or Google
-sign-in. Deleting an account cascades to its documents.
+sign-in. Deleting an account cascades to its documents, profile and friendships.
 
 ## Export and import
 
@@ -632,7 +694,7 @@ npx supabase start                 # first run pulls images; don't stop a shared
 npx supabase status -o env         # API_URL, DB_URL, ANON_KEY, SERVICE_ROLE_KEY, STUDIO_URL
 npx supabase migration up --local  # apply migrations written since the last run
 npm run db -- users                # needs .env.db or DATABASE_URL
-npm run test:db                    # throwaway users + RLS/sync/CLI/reporting tests
+npm run test:db                    # throwaway users + RLS/sync/CLI/reporting/friends tests
 npx supabase stop                  # only when you're done and nobody else is using it
 ```
 
@@ -645,7 +707,7 @@ and `/?demo` for demo history. That path does not touch these tables.
 
 Database tests are deliberately separate from `npm run check`: they need Docker and the running
 stack. They create users through the admin API (`db-test-*@example.test`), exercise
-RLS/sync/CLI/reporting behaviour, and delete the users afterwards. If a run is interrupted, remove
+RLS/sync/CLI/reporting/friends behaviour, and delete the users afterwards. If a run is interrupted, remove
 leftovers:
 
 ```sql

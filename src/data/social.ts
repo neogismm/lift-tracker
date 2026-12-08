@@ -233,7 +233,8 @@ const FEED_PAGE = 20
 export function useFeed(enabled = true): Feed {
   const [items, setItems] = useState<FeedItem[]>([])
   const [exercises, setExercises] = useState<Map<string, Exercise[]>>(new Map())
-  const [loading, setLoading] = useState(false)
+  // Starts loading so the first render shows a skeleton, not the empty state.
+  const [loading, setLoading] = useState(enabled && socialEnabled)
   const [error, setError] = useState<SocialError | null>(null)
   const [hasMore, setHasMore] = useState(true)
   const busy = useRef(false)

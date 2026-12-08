@@ -151,11 +151,11 @@ begin
   if exists (select 1 from public.profiles p where p.username = handle and p.user_id <> uid) then
     raise exception 'username_taken' using errcode = '23505';
   end if;
-  select coalesce(u.raw_user_meta_data ->> 'avatar_url', u.raw_user_meta_data ->> 'picture')
+  select case
+           when u.raw_user_meta_data ->> 'avatar_url' ~ '^https://' then u.raw_user_meta_data ->> 'avatar_url'
+           when u.raw_user_meta_data ->> 'picture' ~ '^https://' then u.raw_user_meta_data ->> 'picture'
+         end
     into avatar from auth.users u where u.id = uid;
-  if avatar is not null and avatar !~ '^https://' then
-    avatar := null;
-  end if;
 
   begin
     insert into public.profiles as p (user_id, username, display_name, avatar_url, discoverable)

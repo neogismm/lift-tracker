@@ -23,6 +23,7 @@ export function ProgressSections({
   exercisesById,
   workoutsById,
   unit,
+  linkExercises = true,
 }: {
   weeks: WeekCount[]
   weeksInRange: number
@@ -35,14 +36,22 @@ export function ProgressSections({
   exercisesById: Map<string, Exercise>
   workoutsById: Map<string, Workout>
   unit: Unit
+  /** False for a friend's data: exercise rows must not link to the viewer's own exercise pages. */
+  linkExercises?: boolean
 }) {
   return (
     <>
       <ConsistencyCard weeks={weeks} streak={streak} target={target} />
       <MuscleSetsCard stats={muscleStats} weeks={weeksInRange} />
       <VolumeCard weeks={volume} unit={unit} />
-      <RecentPRsCard rows={prRows} exercisesById={exercisesById} workoutsById={workoutsById} unit={unit} />
-      <TopLiftsCard lifts={lifts} unit={unit} />
+      <RecentPRsCard
+        rows={prRows}
+        exercisesById={exercisesById}
+        workoutsById={workoutsById}
+        unit={unit}
+        linkExercises={linkExercises}
+      />
+      <TopLiftsCard lifts={lifts} unit={unit} linkExercises={linkExercises} />
     </>
   )
 }

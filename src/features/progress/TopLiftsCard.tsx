@@ -9,7 +9,7 @@ import { ACCENT } from './chartTheme'
 import { usePrefersReducedMotion } from './usePrefersReducedMotion'
 
 /** The most-trained weight_reps lifts in the range with an e1RM sparkline each. */
-export function TopLiftsCard({ lifts, unit }: { lifts: TopLift[]; unit: Unit }) {
+export function TopLiftsCard({ lifts, unit, linkExercises = true }: { lifts: TopLift[]; unit: Unit; linkExercises?: boolean }) {
   const reduced = usePrefersReducedMotion()
   return (
     <Card className="overflow-hidden p-0">
@@ -27,32 +27,41 @@ export function TopLiftsCard({ lifts, unit }: { lifts: TopLift[]; unit: Unit }) 
             const last = displayWeight(lift.lastE1rmKg, unit)
             const first = displayWeight(lift.firstE1rmKg, unit)
             const delta = Math.round((last - first) * 10) / 10
+            const content = (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="truncate text-sm font-medium">{lift.exercise.name}</div>
+                  <div className="shrink-0 text-sm font-semibold tabular-nums">
+                    {formatNumber(last, 1)}
+                    <span className="ml-0.5 text-[10px] font-normal text-muted">{unit}</span>
+                  </div>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-3">
+                  <div className="text-[11px] text-muted">
+                    {lift.sessions} session{lift.sessions === 1 ? '' : 's'} ·{' '}
+                    <span className={`tabular-nums ${delta > 0 ? 'text-success' : ''}`}>
+                      {delta > 0 ? '+' : ''}
+                      {formatNumber(delta, 1)}
+                    </span>
+                  </div>
+                  <div className="h-8 w-28 shrink-0">
+                    <Sparkline points={lift.points} animated={!reduced} />
+                  </div>
+                </div>
+              </>
+            )
             return (
               <li key={lift.exercise.id}>
-                <Link
-                  to={paths.exercise(lift.exercise.id)}
-                  className="block px-4 py-2.5 transition-colors active:bg-surface-2"
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <div className="truncate text-sm font-medium">{lift.exercise.name}</div>
-                    <div className="shrink-0 text-sm font-semibold tabular-nums">
-                      {formatNumber(last, 1)}
-                      <span className="ml-0.5 text-[10px] font-normal text-muted">{unit}</span>
-                    </div>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-3">
-                    <div className="text-[11px] text-muted">
-                      {lift.sessions} session{lift.sessions === 1 ? '' : 's'} ·{' '}
-                      <span className={`tabular-nums ${delta > 0 ? 'text-success' : ''}`}>
-                        {delta > 0 ? '+' : ''}
-                        {formatNumber(delta, 1)}
-                      </span>
-                    </div>
-                    <div className="h-8 w-28 shrink-0">
-                      <Sparkline points={lift.points} animated={!reduced} />
-                    </div>
-                  </div>
-                </Link>
+                {linkExercises ? (
+                  <Link
+                    to={paths.exercise(lift.exercise.id)}
+                    className="block px-4 py-2.5 transition-colors active:bg-surface-2"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div className="block px-4 py-2.5">{content}</div>
+                )}
               </li>
             )
           })}
