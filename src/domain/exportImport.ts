@@ -195,7 +195,7 @@ function parseSettings(v: unknown): Settings {
   const d = defaultSettings()
   if (v === undefined || v === null) return d
   const path = 'settings'
-  const o = clean(obj(v, path), path, { strings: ['activeRoutineId'], numbers: ['bodyweightKg', 'weeklyTarget'] })
+  const o = clean(obj(v, path), path, { strings: ['activeRoutineId'], numbers: ['bodyweightKg', 'weeklyTarget', 'restSeconds'] })
   if ('plateConfig' in o) o.plateConfig = parsePlateConfig(o.plateConfig, `${path}.plateConfig`)
   const stepsIn = o.steps === undefined ? {} : obj(o.steps, `${path}.steps`)
   const steps = structuredClone(d.steps)
@@ -313,7 +313,7 @@ function parseCustomExercise(v: unknown, path: string): Exercise {
 }
 
 function parseMeta(v: unknown, path: string): ExerciseMeta {
-  const o = clean(obj(v, path), path, { strings: ['notes'] })
+  const o = clean(obj(v, path), path, { strings: ['notes'], numbers: ['restSeconds'] })
   if ('step' in o) {
     const sp = `${path}.step`
     const step = clean(obj(o.step, sp), sp, { numbers: ['kg', 'lb'] })
