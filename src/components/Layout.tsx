@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { useActiveWorkout, useData } from '../data/hooks'
+import { socialEnabled, useIncomingRequestCount } from '../data/social'
 import { paths } from '../paths'
 import { ActiveWorkoutBar } from './ActiveWorkoutBar'
 import { Spinner } from './ui'
@@ -16,12 +17,23 @@ const NAV = [
   { to: paths.routines(), label: 'Routines', icon: icon('M4 6h16M4 12h16M4 18h10') },
   { to: paths.exercises(), label: 'Exercises', icon: icon('M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12') },
   { to: paths.progress(), label: 'Progress', icon: icon('M4 20V10M10 20V4M16 20v-7M22 20H2') },
+  // Friends need an account, so the tab only shows on the cloud store.
+  ...(socialEnabled
+    ? [
+        {
+          to: paths.friends(),
+          label: 'Friends',
+          icon: icon('M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75'),
+        },
+      ]
+    : []),
 ]
 
 export function Layout() {
   const { ready } = useData()
   const active = useActiveWorkout()
   const { pathname } = useLocation()
+  const incoming = useIncomingRequestCount()
   // The workout screen is full-screen (no bottom nav).
   const hideNav = pathname.startsWith('/workout/')
 
@@ -42,7 +54,7 @@ export function Layout() {
         // Hidden while the on-screen keyboard is open, where it would float over it (data-keyboard is on <html>).
         <nav className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-border/60 bg-bg/95 backdrop-blur [html[data-keyboard=open]_&]:hidden">
           <ActiveWorkoutBar />
-          <div className="mx-auto grid max-w-2xl grid-cols-5">
+          <div className={`mx-auto grid max-w-2xl ${NAV.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
@@ -52,7 +64,12 @@ export function Layout() {
                   `group flex flex-col items-center gap-0.5 py-2 text-[11px] transition-colors duration-200 ${isActive ? 'text-accent' : 'text-muted active:text-text'}`
                 }
               >
-                <span className="transition-transform duration-150 group-active:scale-90">{n.icon}</span>
+                <span className="relative transition-transform duration-150 group-active:scale-90">
+                  {n.icon}
+                  {n.to === paths.friends() && incoming > 0 && (
+                    <span className="absolute -top-0.5 -right-1 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg" aria-label={`${incoming} friend request${incoming === 1 ? '' : 's'}`} />
+                  )}
+                </span>
                 {n.label}
               </NavLink>
             ))}

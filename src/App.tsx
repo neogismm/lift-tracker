@@ -2,6 +2,9 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { Layout } from './components/Layout'
 import ExerciseDetail from './pages/ExerciseDetail'
 import Exercises from './pages/Exercises'
+import FriendProfile from './pages/FriendProfile'
+import Friends from './pages/Friends'
+import FriendWorkout from './pages/FriendWorkout'
 import History from './pages/History'
 import Home from './pages/Home'
 import Progress from './pages/Progress'
@@ -24,6 +27,9 @@ const router = createBrowserRouter([
       { path: 'exercises', element: <Exercises /> },
       { path: 'exercises/:id', element: <ExerciseDetail /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'friends', element: <Friends /> },
+      { path: 'friends/:userId', element: <FriendProfile /> },
+      { path: 'friends/:userId/workouts/:workoutId', element: <FriendWorkout /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

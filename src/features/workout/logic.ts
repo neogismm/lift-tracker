@@ -586,6 +586,13 @@ export function formatPRValue(kind: PRKind, value: number, unit: Unit): string {
   }
 }
 
+/** "45 min", "1h 05m". */
+export function formatMinutes(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
 export function formatVolume(kg: number, unit: Unit): string {
   return `${Math.round(displayWeight(kg, unit)).toLocaleString()} ${unit}`
 }

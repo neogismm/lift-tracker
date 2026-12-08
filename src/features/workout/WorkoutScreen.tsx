@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
-import { Button, Card, EmptyState, Page, PageHeader, Sheet, TextInput } from '../../components/ui'
+import { Button, EmptyState, Page, PageHeader, Sheet, TextInput } from '../../components/ui'
 import { store, useData, useExercises } from '../../data/hooks'
 import {
   MUSCLE_GROUPS,
@@ -25,6 +25,7 @@ import {
   currentSet,
   effectiveTarget,
   finalizeWorkout,
+  formatMinutes,
   formatVolume,
   fromLocalInputValue,
   insertEntryAt,
@@ -48,6 +49,7 @@ import {
 import { groupSuggestions, withLiveWorkout } from './coverage'
 import { restSecondsFor, startsRest } from './rest'
 import { RestDock } from './RestDock'
+import { StatTile } from './StatTile'
 import { GroupSuggestSheet, StillToHit } from './StillToHit'
 import { WorkoutSummary } from './Summary'
 import { UndoToast } from './UndoToast'
@@ -385,9 +387,9 @@ export function WorkoutScreen({ id }: { id: string }) {
       <main className={`pb-safe mx-auto flex max-w-2xl flex-col gap-3 px-3 pt-3 ${live && restTimer.rest ? 'pb-28' : 'pb-8'}`}>
         {!live && (
           <div className="grid grid-cols-3 gap-2">
-            <Stat label="Duration" value={formatMinutes(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)} />
-            <Stat label="Volume" value={formatVolume(liveVolumeKg, unit)} />
-            <Stat label="Sets" value={String(progress.done)} />
+            <StatTile label="Duration" value={formatMinutes(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)} />
+            <StatTile label="Volume" value={formatVolume(liveVolumeKg, unit)} />
+            <StatTile label="Sets" value={String(progress.done)} />
           </div>
         )}
 
@@ -623,21 +625,6 @@ function EditTimes({
         />
       </label>
     </div>
-  )
-}
-
-function formatMinutes(minutes: number): string {
-  const m = Math.max(0, Math.round(minutes))
-  if (m < 60) return `${m} min`
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <Card className="px-3 py-2.5">
-      <div className="text-[10.5px] font-semibold tracking-[0.07em] text-muted uppercase">{label}</div>
-      <div className="truncate text-[17px] font-bold tracking-tight tabular-nums">{value}</div>
-    </Card>
   )
 }
 

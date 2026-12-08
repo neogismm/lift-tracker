@@ -9,4 +9,8 @@ export const paths = {
   exercises: () => '/exercises',
   exercise: (id: string) => `/exercises/${encodeURIComponent(id)}`,
   settings: () => '/settings',
+  friends: () => '/friends',
+  friend: (userId: string) => `/friends/${encodeURIComponent(userId)}`,
+  friendWorkout: (userId: string, workoutId: string) =>
+    `/friends/${encodeURIComponent(userId)}/workouts/${encodeURIComponent(workoutId)}`,
 }
