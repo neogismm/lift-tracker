@@ -239,8 +239,7 @@ RPCs (`authenticated` only; every one rejects `anon` with 42501). `relation` is
 | `remove_connection(p_user uuid)` | `void`. Unfriend, cancel an outgoing request or decline an incoming one; no-op if there is no row. |
 | `get_profile(p_user uuid)` | `user_id, username, display_name, avatar_url, relation`, or no row when the profile is hidden from you (not yourself, not discoverable, not connected). |
 | `friend_workouts(p_user uuid, p_limit int default 1000)` | `id text, data jsonb` — a friend's finished (`endedAt` set), non-deleted workouts, newest `startedAt` first, with `notes` removed from the workout and from every exercise. Raise 42501 `not_friends` for anyone who is not an accepted friend, including a pending request. |
-| `friend_exercises(p_user uuid default null)` | `user_id, id, data jsonb` — non-deleted custom exercises of one friend, or of every friend when null (so their workouts resolve names). Raise 42501 `not_friends` if `p_user` is not a friend. |
-| `friend_feed(p_before bigint default null, p_limit int default 30)` | `user_id, username, display_name, avatar_url, id, started_at, data jsonb` — accepted friends' finished workouts, newest `startedAt` first, notes removed. Page with `p_before` = the last row's `started_at` (ms epoch, strictly less-than). Limit is clamped to 1–100. |
+| `friend_exercises(p_user uuid)` | `id, data jsonb` — the friend's non-deleted custom exercises (so their workouts resolve names). Raise 42501 `not_friends` if `p_user` is not a friend. |
 
 Visibility rules:
 

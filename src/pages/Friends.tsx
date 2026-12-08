@@ -6,14 +6,13 @@ import { refreshSocial, socialEnabled, useSocial } from '../data/social'
 import { profileName, suggestUsername } from '../domain/social'
 import { Avatar } from '../features/friends/Avatar'
 import { FriendsDiscover } from '../features/friends/FriendsDiscover'
-import { FriendsFeed } from '../features/friends/FriendsFeed'
 import { FriendsLists } from '../features/friends/FriendsLists'
 import { FriendsProfileForm } from '../features/friends/FriendsProfileForm'
 import { paths } from '../paths'
 
-type Tab = 'feed' | 'friends' | 'discover'
+type Tab = 'friends' | 'discover'
 
-const isTab = (value: string | null): value is Tab => value === 'feed' || value === 'friends' || value === 'discover'
+const isTab = (value: string | null): value is Tab => value === 'friends' || value === 'discover'
 
 export default function Friends() {
   const social = useSocial()
@@ -22,7 +21,7 @@ export default function Friends() {
   const [editing, setEditing] = useState(false)
 
   const rawTab = params.get('tab')
-  const tab: Tab = isTab(rawTab) ? rawTab : 'feed'
+  const tab: Tab = isTab(rawTab) ? rawTab : 'friends'
 
   function setTab(next: Tab) {
     const p = new URLSearchParams(params)
@@ -126,13 +125,11 @@ export default function Friends() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'feed', label: 'Feed' },
             { value: 'friends', label: incoming > 0 ? `Friends · ${incoming}` : 'Friends' },
             { value: 'discover', label: 'Discover' },
           ]}
         />
 
-        {tab === 'feed' && <FriendsFeed onDiscover={() => setTab('discover')} />}
         {tab === 'friends' && <FriendsLists connections={social.connections} onDiscover={() => setTab('discover')} />}
         {tab === 'discover' && <FriendsDiscover />}
       </Page>

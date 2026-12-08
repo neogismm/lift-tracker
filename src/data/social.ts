@@ -1,10 +1,10 @@
 // Friends data for the UI: the signed-in user's profile + connections as a small external store,
-// and fetch hooks for search, the feed and a friend's workouts. Online only (see supabaseSocial.ts);
+// and fetch hooks for search and a friend's workouts. Online only (see supabaseSocial.ts);
 // screens show `error.message` when a call fails. Writes here are awaited, unlike store.* writes,
 // because they need the server's answer (username taken, request accepted…).
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { getSession, subscribeSession } from '../auth/session'
-import type { Connection, FeedItem, FriendData, MyProfile, Person, Relation } from '../domain/social'
+import type { Connection, FriendData, MyProfile, Person, Relation } from '../domain/social'
 import type { Exercise } from '../domain/types'
 import { usingCloud } from './index'
 import { LIBRARY } from './library'
@@ -217,72 +217,4 @@ export function useFriend(userId: string | undefined): AsyncResult<FriendView> {
     const data = await friendData(userId!, force)
     return { person, data, exercisesById: libraryWith(data.customExercises) }
   })
-}
-
-export interface Feed {
-  items: FeedItem[]
-  /** Library + that friend's custom exercises. */
-  exercisesFor: (userId: string) => Map<string, Exercise>
-  loading: boolean
-  error: SocialError | null
-  hasMore: boolean
-  loadMore: () => void
-  reload: () => void
-}
-
-const FEED_PAGE = 20
-
-/** Friends' finished workouts, newest first, paged. */
-export function useFeed(enabled = true): Feed {
-  const [items, setItems] = useState<FeedItem[]>([])
-  const [exercises, setExercises] = useState<Map<string, Exercise[]>>(new Map())
-  // Starts loading so the first render shows a skeleton, not the empty state.
-  const [loading, setLoading] = useState(enabled && socialEnabled)
-  const [error, setError] = useState<SocialError | null>(null)
-  const [hasMore, setHasMore] = useState(true)
-  const busy = useRef(false)
-  /** startedAt of the oldest item loaded so far (the next page's cursor). */
-  const cursor = useRef<number | undefined>(undefined)
-
-  const fetchPage = useCallback(async (reset: boolean) => {
-    if (busy.current || !socialEnabled) return
-    busy.current = true
-    setLoading(true)
-    try {
-      const [page, ex] = await Promise.all([
-        api.getFeed(reset ? undefined : cursor.current, FEED_PAGE),
-        reset ? api.getFriendsExercises() : Promise.resolve(null),
-      ])
-      if (ex) setExercises(ex)
-      if (page.length > 0 || reset) cursor.current = page[page.length - 1]?.workout.startedAt
-      setItems((prev) => (reset ? page : [...prev, ...page]))
-      setHasMore(page.length === FEED_PAGE)
-      setError(null)
-    } catch (e) {
-      setError(toSocialError(e))
-    } finally {
-      busy.current = false
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (enabled) void fetchPage(true)
-  }, [enabled, fetchPage])
-
-  const exercisesFor = useMemo(() => {
-    const library = libraryWith([])
-    const byUser = new Map([...exercises].map(([userId, custom]) => [userId, libraryWith(custom)]))
-    return (userId: string) => byUser.get(userId) ?? library
-  }, [exercises])
-
-  return {
-    items,
-    exercisesFor,
-    loading,
-    error,
-    hasMore,
-    loadMore: () => void fetchPage(false),
-    reload: () => void fetchPage(true),
-  }
 }

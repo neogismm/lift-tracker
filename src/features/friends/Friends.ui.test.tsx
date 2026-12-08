@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-// Friends screen against mocked social data: onboarding, requests, discover and the feed.
+// Friends screen against mocked social data: onboarding, requests and discover.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Connection, FeedItem, MyProfile, Person } from '../../domain/social'
-import type { Exercise, Workout } from '../../domain/types'
+import type { Connection, MyProfile, Person } from '../../domain/social'
 import Friends from '../../pages/Friends'
-import { acceptRequest, saveProfile, sendRequest, useFeed, usePeopleSearch, useSocial } from '../../data/social'
+import { acceptRequest, saveProfile, sendRequest, usePeopleSearch, useSocial } from '../../data/social'
 
 vi.mock('../../data/social', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../data/social')>()
@@ -21,7 +20,6 @@ vi.mock('../../data/social', async (importOriginal) => {
     declineRequest: vi.fn(),
     removeConnection: vi.fn(),
     usePeopleSearch: vi.fn(),
-    useFeed: vi.fn(),
   }
 })
 
@@ -44,50 +42,6 @@ const person = (userId: string, username: string, displayName: string, relation:
   relation,
 })
 
-const bench: Exercise = {
-  id: 'lib:Bench_Press',
-  name: 'Bench Press',
-  kind: 'weight_reps',
-  equipment: 'barbell',
-  primaryMuscles: ['chest'],
-  secondaryMuscles: [],
-  perHand: false,
-  isCustom: false,
-}
-
-const pushDay: Workout = {
-  id: 'w1',
-  name: 'Push Day',
-  startedAt: Date.now() - 3_600_000,
-  endedAt: Date.now() - 1_800_000,
-  updatedAt: Date.now(),
-  exercises: [
-    {
-      id: 'we1',
-      exerciseId: bench.id,
-      sets: Array.from({ length: 4 }, (_, i) => ({
-        id: `s${i}`,
-        type: 'working' as const,
-        weightKg: 80,
-        reps: 5,
-        done: true,
-      })),
-    },
-  ],
-}
-
-const feedItem: FeedItem = { profile: me, workout: pushDay }
-
-const emptyFeed = () => ({
-  items: [] as FeedItem[],
-  exercisesFor: () => new Map<string, Exercise>(),
-  loading: false,
-  error: null,
-  hasMore: false,
-  loadMore: vi.fn(),
-  reload: vi.fn(),
-})
-
 function renderAt(url: string) {
   const router = createMemoryRouter(
     [
@@ -105,7 +59,6 @@ function renderAt(url: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(useSocial).mockReturnValue({ status: 'ready', profile: me, connections: [], error: null })
-  vi.mocked(useFeed).mockReturnValue(emptyFeed())
   vi.mocked(usePeopleSearch).mockReturnValue({ data: [], error: null, loading: false, reload: vi.fn() })
   vi.mocked(saveProfile).mockResolvedValue(me)
   vi.mocked(sendRequest).mockResolvedValue('outgoing')
@@ -134,7 +87,7 @@ describe('Friends', () => {
 
   it('shows incoming requests and accepts one', async () => {
     vi.mocked(useSocial).mockReturnValue({ status: 'ready', profile: me, connections: [incoming], error: null })
-    renderAt('/friends?tab=friends')
+    renderAt('/friends')
 
     expect(screen.getByRole('radio', { name: 'Friends · 1' })).toBeTruthy()
     expect(screen.getByText('Requests')).toBeTruthy()
@@ -172,20 +125,5 @@ describe('Friends', () => {
     })
     expect(sendRequest).toHaveBeenCalledWith('u-nora')
     expect(reload).toHaveBeenCalled()
-  })
-
-  it('links a feed card to the friend workout', async () => {
-    vi.mocked(useFeed).mockReturnValue({
-      ...emptyFeed(),
-      items: [feedItem],
-      exercisesFor: () => new Map([[bench.id, bench]]),
-    })
-    renderAt('/friends')
-
-    expect(screen.getByText('Push Day')).toBeTruthy()
-    expect(screen.getByText(/Bench Press · 4 sets/)).toBeTruthy()
-    const workoutLink = screen.getByRole('link', { name: 'Push Day by Jane Doe' })
-    expect(workoutLink.getAttribute('href')).toBe('/friends/me/workouts/w1')
-    expect(screen.getByRole('link', { name: 'Jane Doe' }).getAttribute('href')).toBe('/friends/me')
   })
 })

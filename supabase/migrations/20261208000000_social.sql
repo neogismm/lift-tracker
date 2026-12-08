@@ -45,7 +45,7 @@ create index friendships_addressee_idx on public.friendships (addressee);
 comment on table public.friendships is 'Friend requests (pending) and mutual friendships (accepted). A declined/cancelled request or an unfriend deletes the row.';
 comment on column public.friendships.accepted_at is 'When the addressee accepted (null while pending).';
 
--- Friends' feeds sort workouts by the document's startedAt (ms epoch).
+-- friend_workouts() lists a friend's workouts by the document's startedAt (ms epoch).
 create index workouts_user_started_idx on public.workouts (user_id, ((data ->> 'startedAt')::bigint) desc) where not deleted;
 
 alter table public.profiles enable row level security;
@@ -327,49 +327,21 @@ begin
 end
 $$;
 
--- Custom exercises of one friend (p_user) or of every friend (null), so their workouts show names.
-create function public.friend_exercises(p_user uuid default null)
-returns table (user_id uuid, id text, data jsonb)
+-- A friend's custom exercises, so their workouts show names. Raises 42501 'not_friends' otherwise.
+create function public.friend_exercises(p_user uuid)
+returns table (id text, data jsonb)
 language plpgsql stable security definer set search_path = ''
 as $$
 declare
   uid uuid := public.social_uid();
 begin
-  if p_user is not null and not public.are_friends(uid, p_user) then
+  if not public.are_friends(uid, p_user) then
     raise exception 'not_friends' using errcode = '42501';
   end if;
   return query
-    select e.user_id, e.id, e.data
+    select e.id, e.data
     from public.custom_exercises e
-    where not e.deleted
-      and (case when p_user is null then public.are_friends(uid, e.user_id) else e.user_id = p_user end);
-end
-$$;
-
--- Friends' finished workouts across all friends, newest first. Page with p_before = the last row's
--- started_at (ms epoch).
-create function public.friend_feed(p_before bigint default null, p_limit int default 30)
-returns table (user_id uuid, username text, display_name text, avatar_url text, id text, started_at bigint, data jsonb)
-language plpgsql stable security definer set search_path = ''
-as $$
-declare
-  uid uuid := public.social_uid();
-begin
-  return query
-    with friends as (
-      select case when f.requester = uid then f.addressee else f.requester end as friend_id
-      from public.friendships f
-      where f.status = 'accepted' and (f.requester = uid or f.addressee = uid)
-    )
-    select p.user_id, p.username, p.display_name, p.avatar_url, w.id,
-           (w.data ->> 'startedAt')::bigint, public.social_public_workout(w.data)
-    from friends fr
-    join public.profiles p on p.user_id = fr.friend_id
-    join public.workouts w on w.user_id = fr.friend_id
-    where not w.deleted and (w.data ->> 'endedAt') is not null
-      and (p_before is null or (w.data ->> 'startedAt')::bigint < p_before)
-    order by (w.data ->> 'startedAt')::bigint desc, w.id
-    limit least(greatest(coalesce(p_limit, 30), 1), 100);
+    where e.user_id = p_user and not e.deleted;
 end
 $$;
 
@@ -387,8 +359,7 @@ begin
     'public.remove_connection(uuid)',
     'public.get_profile(uuid)',
     'public.friend_workouts(uuid, int)',
-    'public.friend_exercises(uuid)',
-    'public.friend_feed(bigint, int)'
+    'public.friend_exercises(uuid)'
   ] loop
     execute format('revoke all on function %s from public, anon', fn);
     execute format('grant execute on function %s to authenticated', fn);
@@ -399,4 +370,3 @@ $$;
 comment on function public.save_my_profile(text, text, boolean) is 'Create/update the caller''s profile. Errors: 22023 username_invalid, 23505 username_taken.';
 comment on function public.search_profiles(text, int) is 'Discover/search profiles visible to the caller, with relation (none|friends|outgoing|incoming). Needs a profile.';
 comment on function public.friend_workouts(uuid, int) is 'A friend''s finished workouts, notes removed. 42501 not_friends otherwise.';
-comment on function public.friend_feed(bigint, int) is 'All friends'' finished workouts, newest first; page with p_before = last started_at (ms).';

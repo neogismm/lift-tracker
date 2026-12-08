@@ -49,16 +49,10 @@ interface WorkoutRow {
 }
 
 interface ExerciseRow {
-  user_id: string
   id: string
   data: Record<string, unknown>
 }
 
-interface FeedRow extends SearchRow {
-  id: string
-  started_at: number
-  data: WorkoutRow['data']
-}
 
 // Usernames are 3-20 of [a-z0-9_], so every test user gets a per-run prefix to stay unique and
 // easy to identify in the shared local database.
@@ -73,7 +67,7 @@ const workoutIds = {
   fbOld: `fb-old-${randomUUID()}`,
   fbUnfinished: `fb-open-${randomUUID()}`,
   fbDeleted: `fb-gone-${randomUUID()}`,
-  fe: `fe-feed-${randomUUID()}`,
+  fe: `fe-other-${randomUUID()}`,
   fc: `fc-stranger-${randomUUID()}`,
   fa: `fa-own-${randomUUID()}`,
 }
@@ -256,8 +250,7 @@ describe('API surface', () => {
       ['remove_connection', { p_user: none }],
       ['get_profile', { p_user: none }],
       ['friend_workouts', { p_user: none }],
-      ['friend_exercises', {}],
-      ['friend_feed', {}],
+      ['friend_exercises', { p_user: none }],
     ]
     for (const [fn, args] of calls) {
       const { error } = await anon.rpc(fn, args)
@@ -285,7 +278,7 @@ describe('API surface', () => {
         has_table_privilege('authenticated', 'public.profiles', 'select') as auth_profiles,
         has_table_privilege('authenticated', 'public.friendships', 'select') as auth_friendships,
         has_function_privilege('anon', 'public.get_my_profile()', 'execute') as anon_rpc,
-        has_function_privilege('authenticated', 'public.friend_feed(bigint, int)', 'execute') as auth_rpc
+        has_function_privilege('authenticated', 'public.friend_workouts(uuid, int)', 'execute') as auth_rpc
     `
     expect(grants).toEqual({
       anon_profiles: false,
@@ -635,64 +628,18 @@ describe('friend data', () => {
     expect(rows[0].data.exercises[0].sets).toHaveLength(3)
     expect(rows.map((row) => row.id)).not.toContain(workoutIds.fc)
     expect(rows.map((row) => row.id)).not.toContain(workoutIds.fa)
+    expect(rows.map((row) => row.id)).not.toContain(workoutIds.fe) // another friend's
 
     const limited = await call<WorkoutRow[]>(people.fa.client, 'friend_workouts', { p_user: people.fb.user.id, p_limit: 1 })
     expect(limited.map((row) => row.id)).toEqual([workoutIds.fbNew])
   })
 
-  it('returns only friends’ live custom exercises', async () => {
-    const own = await call<ExerciseRow[]>(people.fa.client, 'friend_exercises', { p_user: people.fb.user.id })
-    expect(own.map((row) => row.id)).toEqual([exerciseIds.fb])
-    expect(own[0]).toMatchObject({ user_id: people.fb.user.id, data: { name: 'FB Curl' } })
-
-    const everyFriend = await call<ExerciseRow[]>(people.fa.client, 'friend_exercises')
-    expect(everyFriend.map((row) => row.id).sort()).toEqual([exerciseIds.fb, exerciseIds.fe].sort())
-    const userIds = everyFriend.map((row) => row.user_id)
-    expect(userIds).not.toContain(people.fc.user.id)
-    expect(userIds).not.toContain(people.fa.user.id)
-    expect(everyFriend.map((row) => row.id)).not.toContain(exerciseIds.fbDeleted)
-    expect(everyFriend.map((row) => row.id)).not.toContain(exerciseIds.fc)
-  })
-})
-
-describe('friend_feed', () => {
-  it('lists accepted friends’ finished workouts newest first, with profile fields', async () => {
-    const feed = await call<FeedRow[]>(people.fa.client, 'friend_feed', { p_limit: 30 })
-    expect(feed.map((row) => row.id)).toEqual([workoutIds.fbNew, workoutIds.fbOld, workoutIds.fe])
-    expect(feed.every((row) => row.user_id !== people.fa.user.id)).toBe(true)
-
-    expect(feed[0]).toMatchObject({
-      user_id: people.fb.user.id,
-      username: people.fb.username,
-      display_name: 'Friend Bee',
-      avatar_url: null,
-    })
-    expect(Number(feed[0].started_at)).toBe(base - 4_000)
-    expect(feed[0].data).not.toHaveProperty('notes')
-    for (const row of feed) for (const exercise of row.data.exercises) expect(exercise).not.toHaveProperty('notes')
-
-    // Deleted, unfinished, pending and stranger workouts never show up.
-    const ids = feed.map((row) => row.id)
-    expect(ids).not.toContain(workoutIds.fbDeleted)
-    expect(ids).not.toContain(workoutIds.fbUnfinished)
-    expect(ids).not.toContain(workoutIds.fc)
-  })
-
-  it('pages with p_before', async () => {
-    const first = await call<FeedRow[]>(people.fa.client, 'friend_feed', { p_limit: 2 })
-    expect(first.map((row) => row.id)).toEqual([workoutIds.fbNew, workoutIds.fbOld])
-
-    const second = await call<FeedRow[]>(people.fa.client, 'friend_feed', {
-      p_limit: 2,
-      p_before: Number(first.at(-1)?.started_at),
-    })
-    expect(second.map((row) => row.id)).toEqual([workoutIds.fe])
-
-    const third = await call<FeedRow[]>(people.fa.client, 'friend_feed', {
-      p_limit: 2,
-      p_before: Number(second.at(-1)?.started_at),
-    })
-    expect(third).toEqual([])
+  it("returns only that friend's live custom exercises", async () => {
+    const rows = await call<ExerciseRow[]>(people.fa.client, 'friend_exercises', { p_user: people.fb.user.id })
+    expect(rows.map((row) => row.id)).toEqual([exerciseIds.fb])
+    expect(rows[0]).toMatchObject({ data: { name: 'FB Curl' } })
+    expect(rows.map((row) => row.id)).not.toContain(exerciseIds.fbDeleted)
+    expect(rows.map((row) => row.id)).not.toContain(exerciseIds.fe) // another friend's
   })
 })
 

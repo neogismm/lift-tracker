@@ -29,12 +29,6 @@ export interface Connection extends Person {
   since: number
 }
 
-/** One friend's workout in the feed. */
-export interface FeedItem {
-  profile: Profile
-  workout: Workout
-}
-
 /** A friend's shareable data: finished workouts (newest first, notes removed) and custom exercises. */
 export interface FriendData {
   workouts: Workout[]

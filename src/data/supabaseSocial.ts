@@ -1,7 +1,7 @@
 // Friends API: thin wrappers over the social RPCs (supabase/migrations/20261208000000_social.sql).
 // Online only — unlike the document store there is no cache or outbox; callers show errors.
 // UI uses these through src/data/social.ts.
-import type { Connection, FeedItem, FriendData, MyProfile, Person, Profile, Relation } from '../domain/social'
+import type { Connection, FriendData, MyProfile, Person, Profile, Relation } from '../domain/social'
 import type { Exercise, Workout } from '../domain/types'
 import { getSupabase } from '../supabase'
 
@@ -128,31 +128,10 @@ export const removeConnection = (userId: string) => rpc<void>('remove_connection
 export async function getFriendData(userId: string): Promise<FriendData> {
   const [workouts, exercises] = await Promise.all([
     rpc<{ id: string; data: unknown }[]>('friend_workouts', { p_user: userId }),
-    rpc<{ user_id: string; id: string; data: unknown }[]>('friend_exercises', { p_user: userId }),
+    rpc<{ id: string; data: unknown }[]>('friend_exercises', { p_user: userId }),
   ])
   return {
     workouts: workouts.map((r) => toWorkout(r.id, r.data)),
     customExercises: exercises.map((r) => ({ ...(r.data as Exercise), id: r.id })),
   }
-}
-
-/** Every friend's custom exercises, grouped by friend user id. */
-export async function getFriendsExercises(): Promise<Map<string, Exercise[]>> {
-  const rows = await rpc<{ user_id: string; id: string; data: unknown }[]>('friend_exercises', { p_user: null })
-  const byUser = new Map<string, Exercise[]>()
-  for (const r of rows) {
-    const list = byUser.get(r.user_id) ?? []
-    list.push({ ...(r.data as Exercise), id: r.id })
-    byUser.set(r.user_id, list)
-  }
-  return byUser
-}
-
-/** Friends' finished workouts, newest first. Pass the last item's `workout.startedAt` as `before` for the next page. */
-export async function getFeed(before?: number, limit = 30): Promise<FeedItem[]> {
-  const rows = await rpc<(ProfileRow & { id: string; started_at: number; data: unknown })[]>('friend_feed', {
-    p_before: before ?? null,
-    p_limit: limit,
-  })
-  return rows.map((r) => ({ profile: toProfile(r), workout: toWorkout(r.id, r.data) }))
 }
