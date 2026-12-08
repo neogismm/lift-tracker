@@ -4,7 +4,7 @@ import { isWorkingSet, previousSetFor, type ExerciseSession } from '../../domain
 import { newId } from '../../domain/ids'
 import type { ProgressionTarget, Suggestion } from '../../domain/progression'
 import type { Exercise, ExerciseKind, Settings, SetType, Unit, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
-import { displayWeight, distanceUnit, formatDistance, formatDuration, formatNumber, formatWeight, metersToDisplay } from '../../domain/units'
+import { displayWeight, formatDistance, formatDuration, formatNumber, formatWeight } from '../../domain/units'
 
 export type ValueField = 'weightKg' | 'reps' | 'seconds' | 'meters'
 export type SetValues = Partial<Pick<WorkoutSet, ValueField>>
@@ -344,6 +344,30 @@ export function nextUntickedSet(workout: Workout, entryId: string, setId: string
   return undefined
 }
 
+/**
+ * The set the user is most likely about to do: the next unticked set after the most recently
+ * completed one, else the first unticked set. Undefined when everything is done.
+ */
+export function currentSet(workout: Workout): SetRef | undefined {
+  let last: SetRef | undefined
+  let lastAt = -Infinity
+  for (const entry of workout.exercises) {
+    for (const set of entry.sets) {
+      if (set.done && set.completedAt != null && set.completedAt > lastAt) {
+        lastAt = set.completedAt
+        last = { entryId: entry.id, setId: set.id }
+      }
+    }
+  }
+  const next = last ? nextUntickedSet(workout, last.entryId, last.setId) : undefined
+  if (next) return next
+  for (const entry of workout.exercises) {
+    const set = entry.sets.find((s) => !s.done)
+    if (set) return { entryId: entry.id, setId: set.id }
+  }
+  return undefined
+}
+
 export interface SuggestionChip {
   /** Short label, e.g. "↑ +1 rep" or "↓ Deload". */
   label: string
@@ -488,26 +512,6 @@ export function fmtWeight(kg: number, unit: Unit): string {
 export function fmtAddedWeight(kg: number | undefined, unit: Unit): string {
   if (kg == null || displayWeight(kg, unit) === 0) return 'BW'
   return kg > 0 ? `+${fmtWeight(kg, unit)}` : fmtWeight(kg, unit)
-}
-
-/** Compact "previous" text for a set row. Units are in the column headers, except for distance. */
-export function formatPrevious(set: WorkoutSet | undefined, kind: ExerciseKind, unit: Unit): string {
-  if (!set) return '—'
-  const reps = set.reps != null ? String(set.reps) : '?'
-  switch (kind) {
-    case 'weight_reps':
-      return `${set.weightKg != null ? fmtWeight(set.weightKg, unit) : '?'} × ${reps}`
-    case 'bodyweight_reps':
-      return `${fmtAddedWeight(set.weightKg, unit)} × ${reps}`
-    case 'duration': {
-      const t = set.seconds != null ? formatDuration(set.seconds) : '?'
-      return set.weightKg ? `${t} ${fmtAddedWeight(set.weightKg, unit)}` : t
-    }
-    case 'distance': {
-      const d = set.meters != null ? `${formatNumber(metersToDisplay(set.meters, unit))} ${distanceUnit(unit)}` : '?'
-      return set.seconds != null ? `${d} · ${formatDuration(set.seconds)}` : d
-    }
-  }
 }
 
 /** "3 × 5–10", "3 × 0:45", "1 set". */

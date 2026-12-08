@@ -95,6 +95,8 @@ export interface ExerciseMeta {
   /** Weight step override per unit, e.g. { kg: 2, lb: 5 }. */
   step?: Partial<Record<Unit, number>>
   notes?: string
+  /** Rest timer override in seconds (0 = no timer for this exercise). */
+  restSeconds?: number
   /** Strength goal for this exercise. */
   goal?: ExerciseGoal
   updatedAt: number
@@ -129,6 +131,8 @@ export interface Settings {
   weeklyTarget?: number
   /** Plate calculator: bar weight and available plates per unit (values in that unit, not kg). */
   plateConfig?: PlateConfig
+  /** Rest timer after a logged set, in seconds. 0 = off; unset = DEFAULT_REST_SECONDS. */
+  restSeconds?: number
   updatedAt: number
 }
 
