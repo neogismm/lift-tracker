@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Button, Card, Sheet } from '../../components/ui'
-import { useSettings } from '../../data/hooks'
+import { Button, Card, ProgressRing, Sheet } from '../../components/ui'
+import { store, useData, useSettings } from '../../data/hooks'
 import type { ExerciseSession } from '../../domain/history'
 import type { ProgressionTarget, Suggestion } from '../../domain/progression'
-import type { Exercise, SetType, Unit, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
+import type { Exercise, ExerciseKind, ExerciseMeta, SetType, Unit, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
+import { formatDuration } from '../../domain/units'
 import { paths } from '../../paths'
 import { formatSets } from '../exercise-detail/formatSets'
+import { ExerciseThumb } from '../exercises/ExerciseThumb'
 import type { DialogSpec } from './dialogs'
+import { setDisplayText, setName } from './display'
 import {
-  FIELDS,
-  SET_TYPE_LABEL,
-  SET_TYPES,
+  REQUIRED,
   addSet,
   completeSet,
   insertSetAt,
@@ -28,19 +29,24 @@ import {
   type SetValues,
   type ValueField,
 } from './logic'
-import { ROW_GRID, columnLabels } from './columns'
+import { DEFAULT_REST_SECONDS, REST_CHOICES, formatRest } from './rest'
 import { SetRow } from './SetRow'
+import { SetSheet, type SetPatch } from './SetSheet'
 import { PlateCalculatorSheet, buildWarmupSets, supportsPlates } from '../workout-tools'
 
 export interface EntryContext {
   exercise: Exercise
-  /** Most recent finished session of this exercise (the "previous" column). */
+  /** Most recent finished session of this exercise ("last time"). */
   session: ExerciseSession | undefined
   suggestion: Suggestion | null
   target: ProgressionTarget
   step: number
   /** Persistent per-exercise note (ExerciseMeta). */
   exerciseNote?: string
+  /** Rest after a set of this exercise, seconds (0 = off). */
+  restSeconds: number
+  /** Per-exercise rest override, if set. */
+  restOverride?: number
 }
 
 export interface WorkoutApi {
@@ -48,17 +54,20 @@ export interface WorkoutApi {
   flush: () => void
   latest: () => Workout | undefined
   confirm: (spec: DialogSpec) => void
-  /** Show a 5 s undo toast for a destructive change. */
+  /** Show a 5 s undo toast for a change. */
   showUndo: (message: string, restore: () => void) => void
+  /** Cancel the rest timer (undoing a logged set). */
+  stopRest: () => void
 }
-
-const RPE_CHOICES = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10]
 
 const CHIP_TONE: Record<'up' | 'down' | 'same', string> = {
   up: 'bg-accent/15 text-accent',
   down: 'bg-warning/15 text-warning',
   same: 'bg-surface-2 text-muted',
 }
+
+/** Wall clock for completion stamps (kept out of render). */
+const nowMs = () => Date.now()
 
 /** Short tick for supported devices; iOS has no vibrate. */
 function tick() {
@@ -68,6 +77,18 @@ function tick() {
     // not available — ignore
   }
 }
+
+/** "5–10 reps", "0:45", "" — the target for one set, for the sheet heading. */
+function setTargetText(target: ProgressionTarget, kind: ExerciseKind, type: SetType): string {
+  if (type === 'warmup') return ''
+  const rpe = target.targetRpe != null ? ` @ RPE ${target.targetRpe}` : ''
+  if (kind === 'distance') return ''
+  if (kind === 'duration') return `${formatDuration(target.targetSeconds ?? 60)}${rpe}`
+  const reps = target.repMin === target.repMax ? `${target.repMin}` : `${target.repMin}–${target.repMax}`
+  return `${reps} reps${rpe}`
+}
+
+type SheetState = { setId: string; field?: ValueField; nonce: number }
 
 export function ExerciseCard({
   entry,
@@ -79,70 +100,122 @@ export function ExerciseCard({
   isLast,
   animateIn,
   highlightedSetId,
+  currentSetId,
+  prSetIds,
   onSwap,
   onMove,
   onRemove,
   onEditNotes,
-  onSetDone,
+  onSetLogged,
   onDragStart,
 }: {
   entry: WorkoutExercise
   ctx: EntryContext
   unit: Unit
   api: WorkoutApi
-  /** Live workout (enables collapsing finished exercises). */
+  /** Live workout (enables collapsing finished exercises, ticks, rest). */
   live: boolean
   isFirst: boolean
   isLast: boolean
   /** Play a short entrance animation (the card was added after the screen opened). */
   animateIn?: boolean
   highlightedSetId?: string | null
+  /** The set you're about to do (live only). */
+  currentSetId: string | null
+  /** Sets in this workout that beat an earlier best. */
+  prSetIds: ReadonlySet<string>
   onSwap: () => void
   onMove: (dir: -1 | 1) => void
   onRemove: () => void
   onEditNotes: () => void
-  /** A set was just ticked — scroll the next one into view. */
-  onSetDone: (entryId: string, setId: string) => void
+  /** A set was just logged — start the rest timer and reveal the next set. */
+  onSetLogged: (entryId: string, setId: string, type: SetType) => void
   onDragStart: (e: React.PointerEvent<HTMLButtonElement>) => void
 }) {
   const { exercise, session, suggestion, target, step } = ctx
   const kind = exercise.kind
-  const fields = FIELDS[kind]
+  const settings = useSettings()
+  const meta = useData().exerciseMeta[exercise.id]
   const [menuOpen, setMenuOpen] = useState(false)
-  const [setMenuId, setSetMenuId] = useState<string | null>(null)
-  const [label1, label2] = columnLabels(kind, unit, exercise.perHand)
+  const [restOpen, setRestOpen] = useState(false)
+  const [sheet, setSheet] = useState<SheetState | null>(null)
   // Rows present when the card opened stay still; only sets added later rise in.
   const [initialSetIds] = useState(() => new Set(entry.sets.map((s) => s.id)))
   const [chipOpen, setChipOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
 
   const rows = entry.sets.map((set, i) => ({ set, badge: setBadge(entry.sets, i), ...resolveRow(entry.sets, i, kind, session, suggestion) }))
-  const allDone = entry.sets.length > 0 && entry.sets.every((s) => s.done)
+  const doneCount = entry.sets.filter((s) => s.done).length
+  const allDone = entry.sets.length > 0 && doneCount === entry.sets.length
   const collapsible = live && allDone
   const collapsed = collapsible && !expanded
+  const workingCount = entry.sets.filter((s) => s.type === 'working').length
 
   const doneSummary = allDone ? formatSets(entry.sets.filter((s) => s.done), exercise, unit) : ''
   const previousWorking = session?.sets.find((s) => s.type === 'working' || s.type === 'failure') ?? session?.sets[0]
-  const chip = suggestion ? suggestionChip(suggestion, { unit, step, previous: previousWorking }) : null
+  // The progression hint is about today's session; a finished workout doesn't need it.
+  const chip = live && suggestion ? suggestionChip(suggestion, { unit, step, previous: previousWorking }) : null
 
-  const change = (setId: string, patch: Partial<WorkoutSet>, immediate = false) =>
-    api.update((w) => mapSet(w, entry.id, setId, (s) => patchSet(s, patch)), { immediate })
+  const latestSet = (setId: string) => api.latest()?.exercises.find((e) => e.id === entry.id)?.sets.find((s) => s.id === setId)
+  const label = (setId: string) => {
+    const row = rows.find((r) => r.set.id === setId)
+    return row ? setName(row.badge, row.set.type) : 'set'
+  }
+  const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-  const toggle = (setId: string, placeholder: SetValues): ValueField | undefined => {
-    const current = api.latest()?.exercises.find((e) => e.id === entry.id)?.sets.find((s) => s.id === setId)
+  /** Commit a logged set, with haptics, undo and the rest timer. */
+  const commitLogged = (before: WorkoutSet, after: WorkoutSet) => {
+    api.update((w) => mapSet(w, entry.id, before.id, () => after), { immediate: true })
+    tick()
+    setSheet(null)
+    api.showUndo(`${capital(label(before.id))} logged`, () => {
+      api.stopRest()
+      api.update((w) => mapSet(w, entry.id, before.id, () => before), { immediate: true })
+    })
+    onSetLogged(entry.id, before.id, after.type)
+  }
+
+  const quickLog = (setId: string, placeholder: SetValues) => {
+    const current = latestSet(setId)
+    if (!current || current.done) return
+    const res = completeSet(current, kind, placeholder, nowMs())
+    if (res.missing) {
+      setSheet({ setId, field: res.missing, nonce: nowMs() })
+      return
+    }
+    commitLogged(current, res.set)
+  }
+
+  const logFromSheet = (setId: string, patch: SetPatch): ValueField | undefined => {
+    const current = latestSet(setId)
     if (!current) return undefined
-    if (current.done) {
-      setExpanded(false)
-      api.update((w) => mapSet(w, entry.id, setId, uncompleteSet), { immediate: true })
-      return undefined
-    }
-    const res = completeSet(current, kind, placeholder, Date.now())
-    api.update((w) => mapSet(w, entry.id, setId, () => res.set), { immediate: true })
-    if (!res.missing) {
-      tick()
-      onSetDone(entry.id, setId)
-    }
-    return res.missing
+    const res = completeSet(patchSet(current, patch), kind, {}, nowMs())
+    if (res.missing) return res.missing
+    commitLogged(current, res.set)
+    return undefined
+  }
+
+  const saveFromSheet = (setId: string, patch: SetPatch): ValueField | undefined => {
+    const current = latestSet(setId)
+    if (!current) return undefined
+    const next = patchSet(current, patch)
+    const missing = REQUIRED[kind].find((f) => next[f] == null)
+    if (missing) return missing
+    setSheet(null)
+    api.update((w) => mapSet(w, entry.id, setId, () => next), { immediate: true })
+    api.showUndo(`${capital(label(setId))} updated`, () => api.update((w) => mapSet(w, entry.id, setId, () => current), { immediate: true }))
+    return undefined
+  }
+
+  const unlog = (setId: string) => {
+    const current = latestSet(setId)
+    if (!current) return
+    setSheet(null)
+    setExpanded(false)
+    api.update((w) => mapSet(w, entry.id, setId, uncompleteSet), { immediate: true })
+    api.showUndo(`${capital(label(setId))} marked not done`, () =>
+      api.update((w) => mapSet(w, entry.id, setId, () => current), { immediate: true }),
+    )
   }
 
   const deleteSet = (setId: string) => {
@@ -151,15 +224,13 @@ export function ExerciseCard({
     const index = current?.sets.findIndex((s) => s.id === setId) ?? -1
     if (!current || index < 0) return
     const removed = current.sets[index]
-    const badge = rows.find((r) => r.set.id === setId)?.badge
+    const name = label(setId)
+    setSheet(null)
     api.update((w) => removeSet(w, entry.id, setId), { immediate: true })
-    api.showUndo(badge ? `Set ${badge} deleted` : 'Set deleted', () =>
-      api.update((w) => insertSetAt(w, entry.id, index, removed), { immediate: true }),
-    )
+    api.showUndo(`${capital(name)} deleted`, () => api.update((w) => insertSetAt(w, entry.id, index, removed), { immediate: true }))
   }
 
   // Workout tools (plate calculator, warm-up generator) — implemented in features/workout-tools.
-  const settings = useSettings()
   const [platesOpen, setPlatesOpen] = useState(false)
   const firstWorking = rows.find((r) => r.set.type === 'working')
   const workingWeightKg = firstWorking ? (firstWorking.set.weightKg ?? firstWorking.placeholder.weightKg) : undefined
@@ -184,28 +255,25 @@ export function ExerciseCard({
     )
   }
 
-  const copyPrevious = (setId: string, previous: WorkoutSet | undefined) => {
-    if (!previous) return
-    const values = valuesOf(previous, kind)
-    const patch: Partial<WorkoutSet> = {}
-    for (const f of fields) patch[f] = values[f]
-    change(setId, patch, true)
+  const saveRest = (seconds: number | undefined) => {
+    const next: ExerciseMeta = { ...meta, exerciseId: exercise.id, restSeconds: seconds, updatedAt: nowMs() }
+    if (seconds === undefined) delete next.restSeconds
+    store.saveExerciseMeta(next)
   }
 
-  const menuSet = entry.sets.find((s) => s.id === setMenuId)
-  const menuBadge = rows.find((r) => r.set.id === setMenuId)?.badge
+  const sheetRow = sheet ? rows.find((r) => r.set.id === sheet.setId) : undefined
 
   return (
-    <Card className={`px-3 py-3 ${animateIn ? 'animate-rise' : ''}`}>
-      <div className="flex items-start gap-1">
+    <Card className={`px-3 pt-3 pb-1.5 ${animateIn ? 'animate-rise' : ''} ${collapsed ? 'pb-3' : ''}`}>
+      <div className="flex items-center gap-2.5">
         <button
           type="button"
           aria-label={`Reorder ${exercise.name}`}
           title="Drag to reorder"
-          className="-ml-2 flex h-10 w-10 shrink-0 touch-none items-center justify-center rounded-lg text-muted active:bg-surface-2"
+          className={`shrink-0 touch-none rounded-xl transition-transform active:scale-95 ${collapsed ? 'scale-[0.82]' : ''}`}
           onPointerDown={onDragStart}
         >
-          <GripIcon />
+          <ExerciseThumb exercise={exercise} />
         </button>
 
         {collapsed ? (
@@ -213,53 +281,55 @@ export function ExerciseCard({
             type="button"
             aria-expanded={false}
             aria-label={`Expand ${exercise.name}: ${doneSummary}`}
-            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg text-left active:bg-surface-2"
+            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
             onClick={() => setExpanded(true)}
           >
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{exercise.name}</span>
-            <span className="shrink-0 text-[11px] text-muted tabular-nums">{doneSummary}</span>
-            <span className="shrink-0 text-success">
-              <CheckIcon />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm font-semibold">{exercise.name}</span>
+              <span className="truncate text-xs text-muted tabular-nums">{doneSummary}</span>
+            </span>
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
+              <CheckIcon size={14} />
             </span>
           </button>
         ) : (
           <div className="min-w-0 flex-1">
-            <Link to={paths.exercise(exercise.id)} className="block truncate text-base font-semibold transition-opacity active:opacity-70">
+            <Link to={paths.exercise(exercise.id)} className="block truncate text-[15px] font-semibold tracking-[-0.01em] transition-opacity active:opacity-70">
               {exercise.name}
             </Link>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-xs text-muted">{targetLine(target, kind)}</span>
+            <div className="flex min-w-0 items-center gap-x-2">
+              <span className="shrink-0 text-xs text-muted">{targetLine(target, kind)}</span>
               {chip && (
                 <button
                   type="button"
                   aria-expanded={chipOpen}
                   aria-label={`Suggestion: ${chip.label}`}
-                  className="-my-2 flex min-h-10 items-center"
+                  className="-my-2 flex min-h-10 min-w-0 items-center"
                   onClick={() => setChipOpen((open) => !open)}
                 >
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${CHIP_TONE[chip.tone]}`}>{chip.label}</span>
+                  <span className={`truncate rounded-full px-2 py-0.5 text-[11px] font-medium ${CHIP_TONE[chip.tone]}`}>{chip.label}</span>
                 </button>
               )}
             </div>
-            {chipOpen && suggestion?.reason && <p className="mt-1 animate-fade-in text-xs leading-snug text-muted">{suggestion.reason}</p>}
           </div>
         )}
 
-        {collapsible && !collapsed && (
+        {!collapsed && live && entry.sets.length > 0 && (
           <button
             type="button"
-            aria-label="Collapse exercise"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-success active:bg-surface-2"
+            aria-label={allDone ? 'Collapse exercise' : `${doneCount} of ${entry.sets.length} sets logged`}
+            disabled={!allDone}
+            className="flex h-10 w-8 shrink-0 items-center justify-center"
             onClick={() => setExpanded(false)}
           >
-            <CheckIcon />
+            <ProgressRing value={doneCount / entry.sets.length} size={22} stroke={2.75} label={`${doneCount} of ${entry.sets.length} sets`} />
           </button>
         )}
         {!collapsed && (
           <button
             type="button"
             aria-label={`${exercise.name} options`}
-            className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
+            className="-mr-1.5 flex h-10 w-9 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
             onClick={() => setMenuOpen(true)}
           >
             <DotsIcon />
@@ -274,6 +344,7 @@ export function ExerciseCard({
         }`}
       >
         <div className="min-h-0 overflow-hidden">
+          {chipOpen && suggestion?.reason && <p className="mt-2 animate-fade-in text-xs leading-snug text-muted">{suggestion.reason}</p>}
           {ctx.exerciseNote && <div className="mt-2 text-xs whitespace-pre-line text-muted">📌 {ctx.exerciseNote}</div>}
           {entry.notes && (
             <button
@@ -285,41 +356,35 @@ export function ExerciseCard({
             </button>
           )}
 
-          <div className={`mt-3 grid gap-1.5 px-1 text-center text-[11px] tracking-wide text-muted uppercase ${ROW_GRID[kind]}`}>
-            <span>Set</span>
-            <span>Previous</span>
-            <span className="truncate normal-case">{label1}</span>
-            <span className="truncate normal-case">{label2}</span>
-            <span aria-hidden>✓</span>
-          </div>
-
-          <div className="mt-1 flex flex-col gap-0.5">
-            {rows.map(({ set, badge, previous, placeholder }) => (
-              <SetRow
-                key={set.id}
-                kind={kind}
-                set={set}
-                badge={badge}
-                previous={previous}
-                placeholder={placeholder}
-                unit={unit}
-                step={step}
-                animateIn={!initialSetIds.has(set.id)}
-                highlight={highlightedSetId === set.id}
-                fields={fields}
-                onChange={(patch, immediate) => change(set.id, patch, immediate)}
-                onCommit={api.flush}
-                onToggle={() => toggle(set.id, placeholder)}
-                onCopyPrevious={() => copyPrevious(set.id, previous)}
-                onOpenMenu={() => setSetMenuId(set.id)}
-                onDelete={() => deleteSet(set.id)}
-              />
-            ))}
+          <div className="mt-2 flex flex-col">
+            {rows.map(({ set, badge, previous, placeholder }, i) => {
+              const isCurrent = live && set.id === currentSetId
+              const prevCurrent = i > 0 && live && rows[i - 1].set.id === currentSetId
+              return (
+                <SetRow
+                  key={set.id}
+                  kind={kind}
+                  set={set}
+                  badge={badge}
+                  placeholder={placeholder}
+                  unit={unit}
+                  current={isCurrent}
+                  live={live}
+                  lastText={previous ? setDisplayText(valuesOf(previous, kind), kind, unit) : undefined}
+                  divider={i > 0 && !isCurrent && !prevCurrent}
+                  pr={set.done && prSetIds.has(set.id)}
+                  animateIn={!initialSetIds.has(set.id)}
+                  highlight={highlightedSetId === set.id}
+                  onOpen={(field) => setSheet({ setId: set.id, field, nonce: nowMs() })}
+                  onQuickLog={() => quickLog(set.id, placeholder)}
+                />
+              )
+            })}
           </div>
 
           <Button
             variant="ghost"
-            className="mt-1 w-full text-muted"
+            className="mt-0.5 w-full text-muted"
             onClick={() => {
               setExpanded(false)
               api.update((w) => mapEntry(w, entry.id, addSet), { immediate: true })
@@ -330,6 +395,32 @@ export function ExerciseCard({
         </div>
       </div>
 
+      {/* Set sheet: keypad, type, RPE, log / save / un-log / delete. */}
+      <Sheet open={sheet != null && sheetRow != null} onClose={() => setSheet(null)} title={exercise.name}>
+        {sheet && sheetRow && (
+          <SetSheet
+            key={`${sheet.setId}:${sheet.nonce}`}
+            exercise={exercise}
+            set={sheetRow.set}
+            heading={
+              sheetRow.set.type === 'working' ? `Set ${sheetRow.badge} of ${workingCount}` : capital(setName(sheetRow.badge, sheetRow.set.type))
+            }
+            targetText={setTargetText(target, kind, sheetRow.set.type)}
+            placeholder={sheetRow.placeholder}
+            previous={sheetRow.previous}
+            unit={unit}
+            step={step}
+            plateConfig={settings.plateConfig}
+            live={live}
+            initialField={sheet.field}
+            onLog={(patch) => logFromSheet(sheet.setId, patch)}
+            onSave={(patch) => saveFromSheet(sheet.setId, patch)}
+            onUnlog={() => unlog(sheet.setId)}
+            onDelete={() => deleteSet(sheet.setId)}
+          />
+        )}
+      </Sheet>
+
       {/* Exercise menu */}
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title={exercise.name}>
         <MenuList
@@ -337,6 +428,7 @@ export function ExerciseCard({
             { label: 'Swap exercise', onClick: onSwap },
             ...(kind === 'weight_reps' ? [{ label: 'Add warm-up sets', onClick: addWarmups }] : []),
             ...(supportsPlates(exercise) ? [{ label: 'Plate calculator', onClick: () => setPlatesOpen(true) }] : []),
+            { label: 'Rest timer', detail: formatRest(ctx.restSeconds), onClick: () => setRestOpen(true) },
             { label: 'Move up', onClick: () => onMove(-1), disabled: isFirst },
             { label: 'Move down', onClick: () => onMove(1), disabled: isLast },
             { label: entry.notes ? 'Edit notes' : 'Add notes', onClick: onEditNotes },
@@ -346,57 +438,60 @@ export function ExerciseCard({
         />
       </Sheet>
 
-      <PlateCalculatorSheet open={platesOpen} onClose={() => setPlatesOpen(false)} initialWeightKg={workingWeightKg} unit={unit} />
-
-      {/* Set menu: type, RPE, delete */}
-      <Sheet open={menuSet != null} onClose={() => setSetMenuId(null)} title={menuSet ? `Set ${menuBadge}` : ''}>
-        {menuSet && (
-          <div className="flex flex-col gap-4 p-4">
-            <div>
-              <div className="mb-2 text-xs text-muted uppercase">Type</div>
-              <div className="grid grid-cols-2 gap-2">
-                {SET_TYPES.map((t: SetType) => (
-                  <Button
-                    key={t}
-                    variant={menuSet.type === t ? 'primary' : 'secondary'}
-                    onClick={() => {
-                      change(menuSet.id, { type: t }, true)
-                      setSetMenuId(null)
-                    }}
-                  >
-                    {SET_TYPE_LABEL[t]}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="mb-2 text-xs text-muted uppercase">RPE (optional)</div>
-              <div className="grid grid-cols-5 gap-2">
-                <Button variant={menuSet.rpe == null ? 'primary' : 'secondary'} onClick={() => change(menuSet.id, { rpe: undefined }, true)}>
-                  –
-                </Button>
-                {RPE_CHOICES.map((r) => (
-                  <Button key={r} variant={menuSet.rpe === r ? 'primary' : 'secondary'} onClick={() => change(menuSet.id, { rpe: r }, true)}>
-                    {r}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <Button
-              variant="danger"
-              size="lg"
-              onClick={() => {
-                const id = menuSet.id
-                setSetMenuId(null)
-                deleteSet(id)
-              }}
-            >
-              Delete set
-            </Button>
-          </div>
-        )}
+      <Sheet open={restOpen} onClose={() => setRestOpen(false)} title={`Rest · ${exercise.name}`}>
+        <RestPicker
+          value={ctx.restOverride}
+          defaultSeconds={settings.restSeconds}
+          onPick={(v) => {
+            saveRest(v)
+            setRestOpen(false)
+          }}
+        />
       </Sheet>
+
+      <PlateCalculatorSheet open={platesOpen} onClose={() => setPlatesOpen(false)} initialWeightKg={workingWeightKg} unit={unit} />
     </Card>
+  )
+}
+
+/** Rest options for one exercise: the app default, or a fixed time (Off = no timer). */
+function RestPicker({
+  value,
+  defaultSeconds,
+  onPick,
+}: {
+  value: number | undefined
+  defaultSeconds: number | undefined
+  onPick: (seconds: number | undefined) => void
+}) {
+  const options: { label: string; value: number | undefined }[] = [
+    { label: `Default (${formatRest(defaultSeconds ?? DEFAULT_REST_SECONDS)})`, value: undefined },
+    ...REST_CHOICES.map((s) => ({ label: formatRest(s), value: s as number })),
+  ]
+  return (
+    <ul className="py-1" role="radiogroup" aria-label="Rest time">
+      {options.map((o) => {
+        const on = o.value === value
+        return (
+          <li key={o.label}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={on}
+              className="flex h-12 w-full items-center justify-between px-4 text-left active:bg-surface-2"
+              onClick={() => onPick(o.value)}
+            >
+              <span className={on ? 'font-semibold' : ''}>{o.label}</span>
+              {on && (
+                <span className="text-accent">
+                  <CheckIcon size={18} />
+                </span>
+              )}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -404,7 +499,7 @@ export function MenuList({
   items,
   onDone,
 }: {
-  items: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean }[]
+  items: { label: string; detail?: string; onClick: () => void; disabled?: boolean; danger?: boolean }[]
   onDone: () => void
 }) {
   return (
@@ -414,13 +509,14 @@ export function MenuList({
           <button
             type="button"
             disabled={it.disabled}
-            className={`flex h-12 w-full items-center px-4 text-left active:bg-surface-2 disabled:opacity-40 ${it.danger ? 'text-danger' : ''}`}
+            className={`flex h-12 w-full items-center justify-between gap-3 px-4 text-left active:bg-surface-2 disabled:opacity-40 ${it.danger ? 'text-danger' : ''}`}
             onClick={() => {
               onDone()
               it.onClick()
             }}
           >
-            {it.label}
+            <span>{it.label}</span>
+            {it.detail && <span className="text-sm text-muted tabular-nums">{it.detail}</span>}
           </button>
         </li>
       ))}
@@ -451,9 +547,9 @@ export function GripIcon() {
   )
 }
 
-function CheckIcon() {
+function CheckIcon({ size = 20 }: { size?: number }) {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M5 12l5 5L20 7" />
     </svg>
   )

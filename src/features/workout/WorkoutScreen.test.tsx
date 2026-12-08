@@ -73,85 +73,118 @@ function emptyLiveWorkout(id: string): Workout {
   return { id, name: 'Workout', startedAt: Date.now(), updatedAt: Date.now(), exercises: [] }
 }
 
+/** Tap keypad keys in the set sheet. */
+function press(sheet: HTMLElement, ...keys: string[]) {
+  const pad = within(within(sheet).getByRole('group', { name: 'Keypad' }))
+  for (const k of keys) fireEvent.click(pad.getByRole('button', { name: k }))
+}
+
 async function replaceWorkouts(workouts: Workout[]) {
   await act(() => store.replaceAll({ ...demoData(), workouts }))
 }
 
 describe('Workout logger', () => {
   beforeEach(async () => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('lift-tracker:rest:')) localStorage.removeItem(key)
     await store.replaceAll(demoData())
   })
   afterEach(cleanup)
 
-  it('shows previous values, ticks a set from placeholders, finishes into history', async () => {
+  it('shows suggested values, logs a set from them, finishes into history', async () => {
     const w = startPush()
     await open(w.id)
 
-    // Every exercise card renders, with "previous" from the demo history (no "—" placeholders for working sets).
+    // Every exercise card renders.
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([
       'Bench Press (Barbell)',
       'Shoulder Press (Dumbbell)',
       'Lateral Raise (Dumbbell)',
       'Triceps Dip',
     ])
-    const copyButtons = screen.getAllByRole('button', { name: 'Copy previous' })
-    expect(copyButtons.length).toBe(12)
-    for (const b of copyButtons) expect(b.textContent).not.toBe('—')
 
-    // Tick the first bench set with empty inputs → placeholder values (the progression suggestion:
-    // same weight, one more rep in the demo history) are copied in.
+    // The first bench set is the current set: it shows the progression suggestion (same weight,
+    // one more rep in the demo history) and what you did last time.
     const lastBench = store
       .getSnapshot()
       .workouts.find((x) => x.endedAt && x.exercises.some((e) => e.exerciseId === BENCH))!
       .exercises.find((e) => e.exerciseId === BENCH)!
       .sets.filter((s) => s.type === 'working')[0]
-    const repsPlaceholder = Number(screen.getAllByLabelText('Reps')[0].getAttribute('placeholder'))
-    expect(repsPlaceholder).toBe(lastBench.reps! + 1)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Mark set done' })[0])
-    const benchSet = saved(w.id).exercises[0].sets[0]
-    expect(benchSet).toMatchObject({ done: true, weightKg: lastBench.weightKg, reps: repsPlaceholder })
+    const suggestedReps = lastBench.reps! + 1
+    expect(screen.getByRole('button', { name: 'Edit set 1 reps' }).textContent).toBe(String(suggestedReps))
+    expect(screen.getByText('Last time')).toBeTruthy()
 
-    // Type reps into the second set but don't tick it → finishing asks.
-    const reps = screen.getAllByLabelText('Reps')[1]
-    fireEvent.focus(reps)
-    fireEvent.change(reps, { target: { value: '7' } })
-    fireEvent.blur(reps)
-    expect(saved(w.id).exercises[0].sets[1].reps).toBe(7)
+    // One tap on Log takes the shown values, starts the rest timer and offers an undo.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Log set 1' })[0])
+    expect(saved(w.id).exercises[0].sets[0]).toMatchObject({ done: true, weightKg: lastBench.weightKg, reps: suggestedReps })
+    expect(screen.getByRole('timer')).toBeTruthy()
+    expect(screen.getByText('Set 1 logged')).toBeTruthy()
+
+    // Set 2 is now current; type its reps on the keypad and log it from the sheet.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set 2 reps' }))
+    const sheet = screen.getByRole('dialog')
+    press(sheet, '7')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Log set' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(saved(w.id).exercises[0].sets[1]).toMatchObject({ done: true, weightKg: lastBench.weightKg, reps: 7 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
-    const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText('1 set isn’t ticked')).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Log them' }))
-
     expect(screen.getByText('Workout complete')).toBeTruthy()
     const finished = saved(w.id)
     expect(finished.endedAt).toBeGreaterThan(0)
     expect(finished.exercises).toHaveLength(1) // empty exercises dropped
     expect(finished.exercises[0].sets.map((s) => [s.weightKg, s.reps, s.done])).toEqual([
-      [lastBench.weightKg, repsPlaceholder, true],
-      [lastBench.weightKg, 7, true], // weight filled from the placeholder
+      [lastBench.weightKg, suggestedReps, true],
+      [lastBench.weightKg, 7, true],
     ])
   })
 
-  it('moves from weight to reps on Enter without ticking the set', async () => {
-    const w = startPush()
+  it('asks about sets that have values but were never logged', async () => {
+    const w: Workout = {
+      id: 'live-draft',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [
+        {
+          id: 'e1',
+          exerciseId: BENCH,
+          sets: [
+            { id: 's1', type: 'working', done: true, weightKg: 60, reps: 8, completedAt: Date.now() },
+            { id: 's2', type: 'working', done: false, weightKg: 60, reps: 6 },
+          ],
+        },
+      ],
+    }
+    await replaceWorkouts([w])
     await open(w.id)
-    const weight = screen.getAllByLabelText('Weight (kg)')[0]
-    expect(weight.getAttribute('enterkeyhint')).toBe('next')
-    fireEvent.focus(weight)
-    fireEvent.keyDown(weight, { key: 'Enter' })
-
-    const reps = screen.getAllByLabelText('Reps')[0]
-    expect(document.activeElement).toBe(reps)
-    expect(reps.getAttribute('enterkeyhint')).toBe('done')
-
-    // The last field dismisses the keyboard, and the set still needs its tick.
-    fireEvent.keyDown(reps, { key: 'Enter' })
-    expect(document.activeElement).not.toBe(reps)
-    expect(saved(w.id).exercises[0].sets[0].done).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('1 set isn’t ticked')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Log them' }))
+    expect(saved(w.id).exercises[0].sets.map((s) => [s.weightKg, s.reps, s.done])).toEqual([
+      [60, 8, true],
+      [60, 6, true],
+    ])
   })
 
-  it('focuses the first field when there is nothing to copy', async () => {
+  it('edits in the keypad sheet only change the set when you commit', async () => {
+    const w = startPush()
+    await open(w.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set 1 weight' }))
+    const sheet = screen.getByRole('dialog')
+    // The tile starts "selected": the first digit replaces the suggestion.
+    press(sheet, '1', '0', '0')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Increase by 2.5' }))
+    expect(within(sheet).getByRole('button', { name: /^Weight · kg: 102\.5$/ })).toBeTruthy()
+
+    // Dismissing leaves the set untouched.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+    const set = saved(w.id).exercises[0].sets[0]
+    expect(set.done).toBe(false)
+    expect(set.weightKg).toBeUndefined()
+  })
+
+  it('opens the sheet on the missing field when there is nothing to log', async () => {
     const w: Workout = {
       id: 'live-2',
       name: 'Workout',
@@ -161,23 +194,71 @@ describe('Workout logger', () => {
     }
     store.saveWorkout(w)
     await open(w.id)
-    fireEvent.click(screen.getByRole('button', { name: 'Mark set done' }))
-    expect(document.activeElement).toBe(screen.getByLabelText('Weight (kg)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 1' }))
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getByRole('button', { name: /^Weight · kg:/ }).getAttribute('aria-pressed')).toBe('true')
     expect(saved(w.id).exercises[0].sets[0].done).toBe(false)
+    expect(screen.queryByRole('timer')).toBeNull()
   })
 
   it('stores lb input as kg and shows it back unchanged', async () => {
     store.updateSettings({ unit: 'lb' })
     const w = startPush()
     await open(w.id)
-    const weight = screen.getAllByLabelText('Weight (lb)')[0]
-    fireEvent.focus(weight)
-    fireEvent.change(weight, { target: { value: '135' } })
-    fireEvent.blur(weight)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set 1 weight' }))
+    const sheet = screen.getByRole('dialog')
+    press(sheet, '1', '3', '5')
+    fireEvent.click(within(sheet).getByRole('button', { name: /^Reps:/ }))
+    press(sheet, '5')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Log set' }))
     expect(saved(w.id).exercises[0].sets[0].weightKg).toBeCloseTo(unitToKg(135, 'lb'), 6)
     cleanup()
     await open(w.id)
-    expect((screen.getAllByLabelText('Weight (lb)')[0] as HTMLInputElement).value).toBe('135')
+    expect(screen.getByRole('button', { name: 'Set 1: 135 lb × 5, logged. Edit' })).toBeTruthy()
+  })
+
+  it('un-logs a set only through the sheet, with undo', async () => {
+    const w = startPush()
+    await open(w.id)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Log set 1' })[0])
+    expect(saved(w.id).exercises[0].sets[0].done).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /^Set 1: .*, logged\. Edit$/ }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark not done' }))
+    expect(saved(w.id).exercises[0].sets[0].done).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(saved(w.id).exercises[0].sets[0].done).toBe(true)
+  })
+
+  it('does not start the rest timer after a drop set', async () => {
+    const w: Workout = {
+      id: 'live-drop',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [{ id: 'e1', exerciseId: BENCH, sets: [{ id: 's1', type: 'drop', done: false, weightKg: 40, reps: 10 }] }],
+    }
+    await replaceWorkouts([w])
+    await open(w.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Log drop set' }))
+    expect(saved(w.id).exercises[0].sets[0].done).toBe(true)
+    expect(screen.queryByRole('timer')).toBeNull()
+  })
+
+  it('edits a finished workout through the sheet, without ticks', async () => {
+    const w = { ...historyWithRowAndBench(), id: 'finished-edit' }
+    await replaceWorkouts([w])
+    await open(w.id)
+    expect(screen.queryByRole('button', { name: /^Log / })).toBeNull()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Set 1: 50 kg × 8, logged. Edit' })[0])
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).queryByRole('button', { name: 'Mark not done' })).toBeNull()
+    fireEvent.click(within(sheet).getByRole('button', { name: /^Reps:/ }))
+    press(sheet, '9')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(saved(w.id).exercises[0].sets[0]).toMatchObject({ done: true, weightKg: 50, reps: 9 })
   })
 
   it('shows not found for unknown ids', async () => {
@@ -263,8 +344,7 @@ describe('Workout logger', () => {
     fireEvent.click(screen.getByRole('button', { name: '+4 more' }))
     expect(screen.getByRole('button', { name: 'Chest: 9/10 sets this week' })).toBeTruthy()
 
-    const tickButtons = screen.getAllByRole('button', { name: 'Mark set done' })
-    fireEvent.click(tickButtons[tickButtons.length - 1])
+    fireEvent.click(screen.getByRole('button', { name: 'Log set 10' }))
     expect(screen.queryByRole('button', { name: /^Chest:/ })).toBeNull()
   })
 

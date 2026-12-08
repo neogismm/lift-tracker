@@ -2,7 +2,7 @@ import { Page, PageHeader } from '../components/ui'
 import { AccountSection } from '../features/settings/AccountSection'
 import { AboutSection, InstallSection } from '../features/settings/AppSections'
 import { DataSection } from '../features/settings/DataSection'
-import { BodyweightSection, DefaultsSection, StepsSection, UnitsSection } from '../features/settings/PreferenceSections'
+import { BodyweightSection, DefaultsSection, RestSection, StepsSection, UnitsSection } from '../features/settings/PreferenceSections'
 
 export default function Settings() {
   return (
@@ -11,6 +11,7 @@ export default function Settings() {
       <Page className="space-y-6">
         <UnitsSection />
         <DefaultsSection />
+        <RestSection />
         <StepsSection />
         <BodyweightSection />
         <AccountSection />

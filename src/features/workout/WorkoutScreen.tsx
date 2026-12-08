@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
-import { Button, Card, EmptyState, Page, PageHeader, Sheet } from '../../components/ui'
+import { Button, Card, EmptyState, Page, PageHeader, Sheet, TextInput } from '../../components/ui'
 import { store, useData, useExercises } from '../../data/hooks'
 import {
   MUSCLE_GROUPS,
@@ -12,7 +12,7 @@ import {
 } from '../../domain/analytics'
 import { getExerciseSessions } from '../../domain/history'
 import { suggestNext, type SuggestInput, type Suggestion } from '../../domain/progression'
-import type { Exercise, Workout } from '../../domain/types'
+import type { Exercise, SetType, Workout } from '../../domain/types'
 import { formatDuration, stepFor } from '../../domain/units'
 import { paths } from '../../paths'
 import type { ExerciseFilter } from '../exercises/search'
@@ -22,6 +22,7 @@ import { ValueField } from './fields'
 import {
   countDoneSets,
   countUntickedWithValues,
+  currentSet,
   effectiveTarget,
   finalizeWorkout,
   formatVolume,
@@ -45,10 +46,13 @@ import {
   type SetValues,
 } from './logic'
 import { groupSuggestions, withLiveWorkout } from './coverage'
+import { restSecondsFor, startsRest } from './rest'
+import { RestDock } from './RestDock'
 import { GroupSuggestSheet, StillToHit } from './StillToHit'
 import { WorkoutSummary } from './Summary'
 import { UndoToast } from './UndoToast'
 import { useExerciseDrag } from './useExerciseDrag'
+import { useRestTimer } from './useRestTimer'
 import { useRevealSet } from './useRevealSet'
 import { useUndoNotice } from './useUndoNotice'
 import { useWakeLock } from './useWakeLock'
@@ -96,7 +100,11 @@ export function WorkoutScreen({ id }: { id: string }) {
   const [suggestKey, setSuggestKey] = useState<MuscleGroupKey | null>(null)
   const [notesFor, setNotesFor] = useState<string | null>(null) // 'workout' or an entry id
   const [menuOpen, setMenuOpen] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [timesOpen, setTimesOpen] = useState(false)
   const undo = useUndoNotice()
+  const restTimer = useRestTimer(id)
+  const stopRest = restTimer.stop
   const { highlighted, reveal } = useRevealSet()
   const listRef = useRef<HTMLDivElement | null>(null)
   const { drag, start: startDrag } = useExerciseDrag({
@@ -124,10 +132,25 @@ export function WorkoutScreen({ id }: { id: string }) {
       const step = stepFor(exercise, settings, meta)
       const target = effectiveTarget(entry, settings, exercise.kind)
       const suggestion = safeSuggest({ exercise, target, history, unit: settings.unit, step, now: workout.startedAt })
-      map.set(entry.id, { exercise, session: history[0], suggestion, target, step, exerciseNote: meta?.notes })
+      map.set(entry.id, {
+        exercise,
+        session: history[0],
+        suggestion,
+        target,
+        step,
+        exerciseNote: meta?.notes,
+        restSeconds: restSecondsFor(settings, meta),
+        restOverride: meta?.restSeconds,
+      })
     }
     return map
   }, [workout, workouts, exerciseFor, exerciseMeta, settings])
+
+  // Sets that beat an earlier best (for the inline PR tag).
+  const prSetIds = useMemo(() => {
+    if (!workout) return new Set<string>()
+    return new Set(safeDetectPRs(workout, workouts, byId).flatMap((pr) => (pr.setId ? [pr.setId] : [])))
+  }, [workout, workouts, byId])
 
   // "Still to hit this week" works off a stable clock (the week only rolls over at midnight) and the
   // live draft, so chips update as sets are ticked rather than waiting for the save debounce.
@@ -171,10 +194,11 @@ export function WorkoutScreen({ id }: { id: string }) {
   }, [navigate])
 
   const discard = useCallback(() => {
+    stopRest()
     draft.cancel()
     store.deleteWorkout(id)
     navigate(paths.home(), { replace: true })
-  }, [draft, id, navigate])
+  }, [draft, id, navigate, stopRest])
 
   const finish = () => {
     draft.flush()
@@ -197,6 +221,7 @@ export function WorkoutScreen({ id }: { id: string }) {
       }
       const final: Workout = isLive ? { ...cleaned, endedAt: Math.max(now, cleaned.startedAt) } : cleaned
       draft.update(() => final, { immediate: true })
+      restTimer.stop()
       if (isLive) {
         const all = workouts.map((w) => (w.id === final.id ? final : w))
         setSummary({ workout: final, prs: safeDetectPRs(final, all, byId) })
@@ -221,21 +246,23 @@ export function WorkoutScreen({ id }: { id: string }) {
   }
 
   const api: WorkoutApi = useMemo(
-    () => ({ update: draft.update, flush: draft.flush, latest: draft.latest, confirm: setDialog, showUndo: undo.show }),
-    [draft.update, draft.flush, draft.latest, undo.show],
+    () => ({ update: draft.update, flush: draft.flush, latest: draft.latest, confirm: setDialog, showUndo: undo.show, stopRest: restTimer.stop }),
+    [draft.update, draft.flush, draft.latest, undo.show, restTimer.stop],
   )
 
-  // After a tick: reveal the next unticked set if it is off-screen. Wait two frames so a card that just
-  // collapsed has finished laying out. Never focuses an input (no keyboard pop-up).
-  const handleSetDone = useCallback(
-    (entryId: string, setId: string) => {
+  // After logging: start the rest timer, and reveal the next unticked set if it is off-screen. Wait two
+  // frames so a card that just collapsed has finished laying out.
+  const startRest = restTimer.start
+  const handleSetLogged = useCallback(
+    (entryId: string, setId: string, type: SetType) => {
       const current = latestWorkout()
       if (!current) return
+      if (current.endedAt == null && startsRest(type)) startRest(contexts.get(entryId)?.restSeconds ?? 0)
       const next = nextUntickedSet(current, entryId, setId)
       if (!next) return
       requestAnimationFrame(() => requestAnimationFrame(() => reveal(next.setId)))
     },
-    [latestWorkout, reveal],
+    [latestWorkout, reveal, startRest, contexts],
   )
 
   if (summary) {
@@ -284,6 +311,7 @@ export function WorkoutScreen({ id }: { id: string }) {
   const notesEntry = notesFor && notesFor !== 'workout' ? workout.exercises.find((e) => e.id === notesFor) : undefined
 
   const progress = workoutProgress(workout)
+  const current = live ? currentSet(workout) : undefined
   const liveVolumeKg = workoutVolumeKg(workout, byId)
   const displayEntries = drag ? orderWithDragged(workout.exercises, drag.id, drag.overIndex) : workout.exercises
   const dragEntry = drag ? workout.exercises.find((e) => e.id === drag.id) : undefined
@@ -303,36 +331,28 @@ export function WorkoutScreen({ id }: { id: string }) {
               <path d="M15 18l-6-6 6-6" />
             </svg>
           </button>
-          {/* A label, so the whole two-line block (≥ 40 px) is the tap target for renaming. */}
-          <label className="block min-w-0 flex-1 cursor-text">
-            <input
-              aria-label="Workout name"
-              enterKeyHint="done"
-              className="h-7 w-full truncate rounded-md border border-transparent bg-transparent px-1 font-semibold text-text focus:border-border focus:bg-surface-2 focus:outline-none"
-              value={workout.name}
-              onChange={(e) => draft.update((w) => ({ ...w, name: e.target.value }))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur()
-              }}
-              onBlur={() => {
-                if (!draft.latest()?.name.trim()) draft.update((w) => ({ ...w, name: 'Workout' }))
-                draft.flush()
-              }}
-            />
-            <div className="truncate px-1 text-[11px] text-muted tabular-nums">
-              {live ? (
-                <>
-                  <Elapsed since={workout.startedAt} /> · {progress.done} / {progress.total} sets ·{' '}
-                  {formatVolume(liveVolumeKg, unit)}
-                </>
-              ) : (
-                <>
-                  {new Date(workout.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} ·{' '}
-                  {formatDuration(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 1000)}
-                </>
-              )}
-            </div>
-          </label>
+          <div className="min-w-0 flex-1 px-1">
+            <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{workout.name || 'Workout'}</h1>
+            {live ? (
+              <div className="truncate text-[11.5px] text-muted tabular-nums">
+                <Elapsed since={workout.startedAt} /> · {progress.done}/{progress.total} sets · {formatVolume(liveVolumeKg, unit)}
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-label="Edit date and duration"
+                className="-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 text-[11.5px] text-muted tabular-nums active:bg-surface-2"
+                onClick={() => setTimesOpen(true)}
+              >
+                <span className="truncate">
+                  {new Date(workout.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} ·{' '}
+                  {new Date(workout.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} ·{' '}
+                  {formatMinutes(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)}
+                </span>
+                <PencilIcon />
+              </button>
+            )}
+          </div>
           <Button variant="primary" size="md" className="shrink-0" onClick={finish}>
             {live ? 'Finish' : 'Save'}
           </Button>
@@ -362,8 +382,14 @@ export function WorkoutScreen({ id }: { id: string }) {
         )}
       </header>
 
-      <main className="pb-safe mx-auto flex max-w-2xl flex-col gap-3 px-3 pt-3 pb-8">
-        {!live && <EditTimes workout={workout} update={draft.update} flush={draft.flush} />}
+      <main className={`pb-safe mx-auto flex max-w-2xl flex-col gap-3 px-3 pt-3 ${live && restTimer.rest ? 'pb-28' : 'pb-8'}`}>
+        {!live && (
+          <div className="grid grid-cols-3 gap-2">
+            <Stat label="Duration" value={formatMinutes(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)} />
+            <Stat label="Volume" value={formatVolume(liveVolumeKg, unit)} />
+            <Stat label="Sets" value={String(progress.done)} />
+          </div>
+        )}
 
         {workout.notes && (
           <button
@@ -403,11 +429,13 @@ export function WorkoutScreen({ id }: { id: string }) {
                     isLast={i === displayEntries.length - 1}
                     animateIn={!initialEntryIds.has(entry.id)}
                     highlightedSetId={highlighted}
+                    currentSetId={live ? (current?.setId ?? null) : null}
+                    prSetIds={prSetIds}
                     onSwap={() => setPicker({ mode: 'swap', entryId: entry.id })}
                     onMove={(dir) => draft.update((w) => moveEntry(w, entry.id, dir), { immediate: true })}
                     onRemove={() => removeExercise(entry.id)}
                     onEditNotes={() => setNotesFor(entry.id)}
-                    onSetDone={handleSetDone}
+                    onSetLogged={handleSetLogged}
                     onDragStart={(e) => startDrag(entry.id, e)}
                   />
                 )}
@@ -470,6 +498,8 @@ export function WorkoutScreen({ id }: { id: string }) {
         <MenuList
           onDone={() => setMenuOpen(false)}
           items={[
+            { label: 'Rename workout', onClick: () => setRenameOpen(true) },
+            ...(!live ? [{ label: 'Edit date & duration', onClick: () => setTimesOpen(true) }] : []),
             { label: workout.notes ? 'Edit workout notes' : 'Add workout notes', onClick: () => setNotesFor('workout') },
             {
               label: live ? 'Discard workout' : 'Delete workout',
@@ -498,6 +528,28 @@ export function WorkoutScreen({ id }: { id: string }) {
       />
 
       <ChoiceDialog spec={dialog} onClose={() => setDialog(null)} />
+
+      <Sheet open={renameOpen} onClose={() => setRenameOpen(false)} title="Rename workout">
+        {renameOpen && (
+          <RenameForm
+            initial={workout.name}
+            onSave={(name) => {
+              draft.update((w) => ({ ...w, name }), { immediate: true })
+              setRenameOpen(false)
+            }}
+          />
+        )}
+      </Sheet>
+
+      {!live && (
+        <Sheet open={timesOpen} onClose={() => setTimesOpen(false)} title="Date & duration">
+          <div className="p-4">
+            <EditTimes workout={workout} update={draft.update} flush={draft.flush} />
+          </div>
+        </Sheet>
+      )}
+
+      {live && restTimer.rest && <RestDock rest={restTimer.rest} onAdjust={restTimer.adjust} onStop={restTimer.stop} />}
 
       {/* Floating preview while dragging an exercise. */}
       {drag && dragEntry && (
@@ -541,7 +593,7 @@ function EditTimes({
 }) {
   const durationMin = Math.round(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)
   return (
-    <Card className="flex gap-2 px-3 py-3">
+    <div className="flex gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
         Started
         <input
@@ -570,6 +622,48 @@ function EditTimes({
           onCommit={flush}
         />
       </label>
+    </div>
+  )
+}
+
+function formatMinutes(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <Card className="px-3 py-2.5">
+      <div className="text-[10.5px] font-semibold tracking-[0.07em] text-muted uppercase">{label}</div>
+      <div className="truncate text-[17px] font-bold tracking-tight tabular-nums">{value}</div>
     </Card>
+  )
+}
+
+function RenameForm({ initial, onSave }: { initial: string; onSave: (name: string) => void }) {
+  const [name, setName] = useState(initial)
+  const save = () => onSave(name.trim() || 'Workout')
+  return (
+    <form
+      className="flex flex-col gap-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save()
+      }}
+    >
+      <TextInput aria-label="Workout name" autoFocus enterKeyHint="done" value={name} onChange={(e) => setName(e.target.value)} />
+      <Button type="submit" variant="primary" size="lg">
+        Save
+      </Button>
+    </form>
+  )
+}
+
+function PencilIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+    </svg>
   )
 }

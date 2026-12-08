@@ -3,10 +3,12 @@ import { Button, Card, NumberInput } from '../../components/ui'
 import { store, useData, useSettings } from '../../data/hooks'
 import type { Exercise, ExerciseMeta } from '../../domain/types'
 import { formatNumber } from '../../domain/units'
+import { RestTimeSelect } from '../workout/RestTimeSelect'
+import { DEFAULT_REST_SECONDS } from '../workout/rest'
 
 const NOTES_DEBOUNCE_MS = 500
 
-/** Notes + weight-step override, stored as ExerciseMeta. */
+/** Notes, weight-step and rest-timer overrides, stored as ExerciseMeta. */
 export function ExerciseSettingsCard({ exercise }: { exercise: Exercise }) {
   const meta = useData().exerciseMeta[exercise.id]
   const settings = useSettings()
@@ -132,6 +134,19 @@ export function ExerciseSettingsCard({ exercise }: { exercise: Exercise }) {
           </p>
         </div>
       )}
+
+      <div>
+        <label htmlFor="exercise-rest" className="mb-1.5 block font-semibold">
+          Rest timer
+        </label>
+        <RestTimeSelect
+          id="exercise-rest"
+          value={meta?.restSeconds}
+          defaultSeconds={settings.restSeconds ?? DEFAULT_REST_SECONDS}
+          onChange={(v) => save({ restSeconds: v })}
+        />
+        <p className="mt-1.5 text-xs text-muted">Starts when you log a set of this exercise.</p>
+      </div>
     </Card>
   )
 }

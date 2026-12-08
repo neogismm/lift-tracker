@@ -292,3 +292,12 @@ html[data-keyboard='open'] .sheet-panel {
 html[data-keyboard='open'] .undo-toast {
   padding-bottom: 1rem;
 }
+
+/* Rest timer dock (logger) sits above the home indicator; the undo toast stacks above it. */
+.rest-dock {
+  bottom: 0;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+}
+html[data-rest-dock] .undo-toast {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
+}

@@ -5,16 +5,17 @@ import { getExerciseSessions } from '../../domain/history'
 import type { Suggestion } from '../../domain/progression'
 import type { Exercise, ExerciseKind, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
 import { displayWeight, unitToKg } from '../../domain/units'
+import { setDisplayText } from './display'
 import {
   addSet,
   autoscrollSpeed,
   completeSet,
   countDoneSets,
   countUntickedWithValues,
+  currentSet,
   dragIndex,
   finalizeWorkout,
   formatPRValue,
-  formatPrevious,
   formatVolume,
   fromLocalInputValue,
   groupPRsByExercise,
@@ -286,15 +287,14 @@ describe('formatting + parsing', () => {
     expect(sets.map((_, i) => setBadge(sets, i))).toEqual(['W', '1', 'D', '2', 'F'])
   })
 
-  it('formats previous values per kind and unit', () => {
-    expect(formatPrevious(set({ weightKg: 62.5, reps: 8 }), 'weight_reps', 'kg')).toBe('62.5 × 8')
-    expect(formatPrevious(set({ weightKg: unitToKg(135, 'lb'), reps: 5 }), 'weight_reps', 'lb')).toBe('135 × 5')
-    expect(formatPrevious(set({ reps: 10 }), 'bodyweight_reps', 'kg')).toBe('BW × 10')
-    expect(formatPrevious(set({ weightKg: 10, reps: 6 }), 'bodyweight_reps', 'kg')).toBe('+10 × 6')
-    expect(formatPrevious(set({ weightKg: -10, reps: 6 }), 'bodyweight_reps', 'kg')).toBe('−10 × 6')
-    expect(formatPrevious(set({ seconds: 75, weightKg: 10 }), 'duration', 'kg')).toBe('1:15 +10')
-    expect(formatPrevious(set({ meters: 5000, seconds: 1500 }), 'distance', 'kg')).toBe('5 km · 25:00')
-    expect(formatPrevious(undefined, 'weight_reps', 'kg')).toBe('—')
+  it('formats set values per kind and unit', () => {
+    expect(setDisplayText({ weightKg: 62.5, reps: 8 }, 'weight_reps', 'kg')).toBe('62.5 kg × 8')
+    expect(setDisplayText({ weightKg: unitToKg(135, 'lb'), reps: 5 }, 'weight_reps', 'lb')).toBe('135 lb × 5')
+    expect(setDisplayText({ reps: 10 }, 'bodyweight_reps', 'kg')).toBe('10 reps')
+    expect(setDisplayText({ weightKg: -10, reps: 6 }, 'bodyweight_reps', 'kg')).toBe('−10 kg × 6')
+    expect(setDisplayText({ seconds: 75, weightKg: 10 }, 'duration', 'kg')).toBe('1:15 · +10 kg')
+    expect(setDisplayText({ meters: 5000, seconds: 1500 }, 'distance', 'kg')).toBe('5 km · 25:00')
+    expect(setDisplayText({ reps: 8 }, 'weight_reps', 'kg')).toBe('– kg × 8')
   })
 
   it('formats target lines', () => {
@@ -360,6 +360,22 @@ describe('live progress', () => {
     expect(nextUntickedSet(w, 'c', w.exercises[2].sets[0].id)).toBeUndefined()
     expect(nextUntickedSet(w, 'missing', 'nope')).toBeUndefined()
     expect(nextUntickedSet(w, 'a', 'nope')).toBeUndefined()
+  })
+
+  it('picks the current set after the most recently logged one', () => {
+    const w = workout([
+      entry(BENCH.id, [set({ done: true, completedAt: 1 }), set(), set()], 'a'),
+      entry(PLANK.id, [set({ done: true, completedAt: 5 }), set()], 'b'),
+    ])
+    // The plank set was logged last, so its next set is current (not bench set 2).
+    expect(currentSet(w)).toEqual({ entryId: 'b', setId: w.exercises[1].sets[1].id })
+    // Nothing logged yet → the first unticked set.
+    const fresh = workout([entry(BENCH.id, [set(), set()], 'a')])
+    expect(currentSet(fresh)).toEqual({ entryId: 'a', setId: fresh.exercises[0].sets[0].id })
+    // Last logged set has nothing after it → wraps to the first unticked set anywhere.
+    const wrap = workout([entry(BENCH.id, [set(), set({ done: true, completedAt: 9 })], 'a')])
+    expect(currentSet(wrap)).toEqual({ entryId: 'a', setId: wrap.exercises[0].sets[0].id })
+    expect(currentSet(workout([entry(BENCH.id, [set({ done: true })], 'a')]))).toBeUndefined()
   })
 })
 

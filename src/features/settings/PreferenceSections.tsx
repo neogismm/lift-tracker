@@ -8,6 +8,7 @@ import { EQUIPMENT, type Equipment, type Unit } from '../../domain/types'
 import { displayWeight, distanceUnit, formatWeight, unitToKg } from '../../domain/units'
 import { paths } from '../../paths'
 import { localDateKey } from '../bodyweight/bodyweight'
+import { RestTimeSelect } from '../workout/RestTimeSelect'
 import { ConfirmSheet } from './ConfirmSheet'
 import { DecimalField, Row, Section, Segmented } from './fields'
 
@@ -80,6 +81,17 @@ const EQUIPMENT_LABEL: Record<Equipment, { label: string; hint?: string }> = {
   bodyweight: { label: 'Bodyweight', hint: 'added / assisted' },
   band: { label: 'Band' },
   other: { label: 'Other' },
+}
+
+export function RestSection() {
+  const { restSeconds } = useSettings()
+  return (
+    <Section title="Rest timer" footer="Starts when you log a set (not after drop sets). Exercises can override it from their menu.">
+      <Row label="Rest between sets">
+        <RestTimeSelect aria-label="Rest between sets" value={restSeconds} onChange={(v) => store.updateSettings({ restSeconds: v })} />
+      </Row>
+    </Section>
+  )
 }
 
 export function StepsSection() {
