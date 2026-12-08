@@ -171,8 +171,7 @@ describe('FriendWorkout', () => {
     await flush()
 
     // 45.359237 kg shows as 100 lb for a viewer on imperial units.
-    expect(screen.getByText('100 lb × 5')).toBeTruthy()
-    expect(screen.getByText('RPE 8')).toBeTruthy()
+    expect(screen.getByText(/100 lb × 5, RPE 8/)).toBeTruthy()
     expect(screen.queryByText(/× 99/)).toBeNull()
   })
 

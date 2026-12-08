@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Badge } from '../../components/ui'
 import type { ExerciseKind, SetType, Unit, WorkoutSet } from '../../domain/types'
 import { formatNumber } from '../../domain/units'
-import { setDisplay, setName, type ValuePart } from './display'
+import { setDisplay, setDisplayText, setName, type ValuePart } from './display'
 import type { SetValues, ValueField } from './logic'
 import { registerSetRow } from './setRowRegistry'
 
@@ -67,16 +67,7 @@ export function SetRow(props: SetRowProps) {
   const badgeEl = (
     <span className={`text-center text-[13px] font-semibold tabular-nums ${current ? 'text-accent' : BADGE_TONE[set.type]}`}>{badge}</span>
   )
-  const extras = (
-    <>
-      {set.rpe != null && <span className="ml-2 text-[11px] font-semibold text-warning/80 tabular-nums">@{formatNumber(set.rpe)}</span>}
-      {props.pr && (
-        <Badge tone="warning" className="ml-2 h-[18px] px-1.5 text-[10px] tracking-wide">
-          PR
-        </Badge>
-      )}
-    </>
-  )
+  const extras = <SetExtras rpe={set.rpe} pr={props.pr} />
 
   const shell = `relative grid min-h-12 grid-cols-[1.75rem_minmax(0,1fr)_2.75rem] items-center rounded-xl ${
     props.highlight ? 'ring-2 ring-accent/70' : ''
@@ -174,6 +165,53 @@ export function SetRow(props: SetRowProps) {
         <span className="h-[22px] w-[22px] rounded-full border-[1.75px] border-border transition-colors group-active:border-accent group-active:bg-accent/20" />
       </button>
     </div>
+  )
+}
+
+/** A logged set in someone else's workout: the same row as a logged set here, but not tappable. */
+export function ReadOnlySetRow({
+  kind,
+  set,
+  badge,
+  unit,
+  pr,
+  divider,
+}: {
+  kind: ExerciseKind
+  set: WorkoutSet
+  badge: string
+  unit: Unit
+  pr: boolean
+  divider: boolean
+}) {
+  const display = setDisplay(set, kind, unit)
+  const rpe = set.rpe != null ? `, RPE ${formatNumber(set.rpe)}` : ''
+  const label = `${capitalize(setName(badge, set.type))}: ${setDisplayText(set, kind, unit)}${rpe}${pr ? ', PR' : ''}`
+  return (
+    <li className="relative grid min-h-12 grid-cols-[1.75rem_minmax(0,1fr)] items-center">
+      {divider && <span aria-hidden className="absolute inset-x-2 top-0 h-px bg-border/35" />}
+      <span className="sr-only">{label}</span>
+      <span aria-hidden className={`text-center text-[13px] font-semibold tabular-nums ${BADGE_TONE[set.type]}`}>
+        {badge}
+      </span>
+      <span aria-hidden className="flex min-w-0 items-center pl-2">
+        <Values parts={display.parts} sep={display.sep} tone="done" />
+        <SetExtras rpe={set.rpe} pr={pr} />
+      </span>
+    </li>
+  )
+}
+
+function SetExtras({ rpe, pr }: { rpe?: number; pr: boolean }) {
+  return (
+    <>
+      {rpe != null && <span className="ml-2 text-[11px] font-semibold text-warning/80 tabular-nums">@{formatNumber(rpe)}</span>}
+      {pr && (
+        <Badge tone="warning" className="ml-2 h-[18px] px-1.5 text-[10px] tracking-wide">
+          PR
+        </Badge>
+      )}
+    </>
   )
 }
 
