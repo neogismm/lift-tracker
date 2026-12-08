@@ -41,7 +41,9 @@ out of band and live only in `.env.db` / the backup repo's GitHub secret):
 | `lift_backup` | read only | the backup workflow in the private backup repo (`SUPABASE_DB_URL`) |
 
 Schema changes never go through these logins: add a migration and run
-`SUPABASE_ACCESS_TOKEN=… npx supabase db push --remote`.
+`npx supabase db push --remote`. The CLI reads your personal access token from
+`~/.supabase/access-token` (one line, `chmod 600`) or `SUPABASE_ACCESS_TOKEN`. Prefer the file:
+`supabase login` keeps it in the kernel keyring, which is cleared on reboot.
 
 Do not write to `public.workouts` etc. by hand while the app is running — use `apply_ops`,
 the CLI import, or a migration. Reads are always safe.
