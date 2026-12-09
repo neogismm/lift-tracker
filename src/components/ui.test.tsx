@@ -169,6 +169,13 @@ describe('Sheet', () => {
     expect(screen.getByText('Body')).toBeTruthy()
   })
 
+  const touch = (clientX: number, clientY: number) => [{ clientX, clientY }]
+  const swipe = (el: Element, from: number, to: number) => {
+    fireEvent.touchStart(el, { touches: touch(0, from) })
+    fireEvent.touchMove(el, { touches: touch(0, to) })
+    fireEvent.touchEnd(el, { touches: [], changedTouches: touch(0, to) })
+  }
+
   it('dismisses on a downward swipe of the header', () => {
     const onClose = vi.fn()
     render(
@@ -176,29 +183,77 @@ describe('Sheet', () => {
         <p>Body</p>
       </Sheet>,
     )
-    const header = screen.getByRole('dialog').firstElementChild as HTMLElement
-    fireEvent.pointerDown(header, { pointerId: 1, pointerType: 'touch', clientY: 0 })
-    fireEvent.pointerMove(header, { pointerId: 1, pointerType: 'touch', clientY: 160 })
-    fireEvent.pointerUp(header, { pointerId: 1, pointerType: 'touch', clientY: 160 })
+    swipe(screen.getByRole('dialog').firstElementChild!, 0, 160)
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('ignores short drags and mouse drags', () => {
+  it('dismisses on a downward swipe of body content', () => {
     const onClose = vi.fn()
     render(
       <Sheet open onClose={onClose} title="Edit">
         <p>Body</p>
       </Sheet>,
     )
-    const header = screen.getByRole('dialog').firstElementChild as HTMLElement
-    fireEvent.pointerDown(header, { pointerId: 1, pointerType: 'touch', clientY: 0 })
-    fireEvent.pointerMove(header, { pointerId: 1, pointerType: 'touch', clientY: 12 })
-    fireEvent.pointerUp(header, { pointerId: 1, pointerType: 'touch', clientY: 12 })
+    swipe(screen.getByText('Body'), 0, 160)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('ignores short and upward swipes', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Edit">
+        <p>Body</p>
+      </Sheet>,
+    )
+    const body = screen.getByText('Body')
+    swipe(body, 0, 12)
     expect(onClose).not.toHaveBeenCalled()
 
-    fireEvent.pointerDown(header, { pointerId: 2, pointerType: 'mouse', clientY: 0 })
-    fireEvent.pointerMove(header, { pointerId: 2, pointerType: 'mouse', clientY: 200 })
-    fireEvent.pointerUp(header, { pointerId: 2, pointerType: 'mouse', clientY: 200 })
+    swipe(body, 200, 100)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('does not nudge the panel on tap jitter, and springs back when a second finger lands', () => {
+    render(
+      <Sheet open onClose={() => {}} title="Edit">
+        <p>Body</p>
+      </Sheet>,
+    )
+    const panel = screen.getByRole('dialog')
+    const body = screen.getByText('Body')
+    fireEvent.touchStart(body, { touches: touch(0, 0) })
+    fireEvent.touchMove(body, { touches: touch(0, 3) })
+    expect(panel.style.transform).toBe('')
+    fireEvent.touchEnd(body, { touches: [], changedTouches: touch(0, 3) })
+
+    fireEvent.touchStart(body, { touches: touch(0, 0) })
+    fireEvent.touchMove(body, { touches: touch(0, 60) })
+    expect(panel.style.transform).toBe('translateY(60px)')
+    fireEvent.touchStart(body, { touches: [...touch(0, 60), ...touch(40, 60)] })
+    expect(panel.style.transform).toBe('translateY(0px)')
+  })
+
+  it('ignores a swipe while the body is scrolled', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Edit">
+        <p>Body</p>
+      </Sheet>,
+    )
+    const scroller = screen.getByText('Body').parentElement!
+    Object.defineProperty(scroller, 'scrollTop', { value: 50, configurable: true })
+    swipe(screen.getByText('Body'), 0, 160)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('ignores a swipe that starts on an input', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Edit">
+        <input aria-label="Name" />
+      </Sheet>,
+    )
+    swipe(screen.getByLabelText('Name'), 0, 160)
     expect(onClose).not.toHaveBeenCalled()
   })
 })

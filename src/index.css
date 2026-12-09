@@ -165,6 +165,37 @@
   .btn-danger:active {
     background-color: color-mix(in oklab, var(--color-danger) 25%, transparent);
   }
+
+  /* Frosted bars (sticky headers, the tab bar, the rest dock). iOS WebKit rasterises the element's own
+     content with its backdrop-filter — visible as soft, haloed text and buttons, especially while the
+     page-entrance animation is running — so the tint and blur live on a ::before layer behind the
+     content instead. Callers only add `position: relative` when the element isn't already positioned;
+     never set `position` here, that would break `sticky` headers. Tint via --glass-bg. */
+  .glass {
+    isolation: isolate;
+    --glass-bg: color-mix(in oklab, var(--color-bg) 85%, transparent);
+  }
+  .glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    pointer-events: none;
+  }
+  /* Tint variants — same colour as the old `bg-bg/90`, `bg-bg/95` and `bg-surface-2/95` utilities. */
+  .glass-bg-90 {
+    --glass-bg: color-mix(in oklab, var(--color-bg) 90%, transparent);
+  }
+  .glass-bg-95 {
+    --glass-bg: color-mix(in oklab, var(--color-bg) 95%, transparent);
+  }
+  .glass-surface-2 {
+    --glass-bg: color-mix(in oklab, var(--color-surface-2) 95%, transparent);
+  }
 }
 
 @layer base {
