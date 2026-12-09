@@ -56,7 +56,7 @@ export function RestDock({
       <div
         role="timer"
         aria-label={over ? 'Rest over' : `Rest ${formatDuration(seconds)} left`}
-        className={`pointer-events-auto mx-auto flex h-16 w-full max-w-2xl animate-rise items-center gap-2 rounded-2xl border bg-surface-2/95 pr-2 pl-3 shadow-2xl shadow-black/70 backdrop-blur-xl ${
+        className={`glass glass-surface-2 pointer-events-auto relative mx-auto flex h-16 w-full max-w-2xl animate-rise items-center gap-2 rounded-2xl border pr-2 pl-3 shadow-2xl shadow-black/70 ${
           over ? 'border-accent/60' : 'border-border/80'
         }`}
       >

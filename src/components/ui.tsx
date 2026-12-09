@@ -7,10 +7,11 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import { useNavigate } from 'react-router'
+import { canAnimate } from './motion'
+import { useSheetDrag } from './useSheetDrag'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
@@ -72,7 +73,7 @@ export function PageHeader({
   ) : null
 
   return (
-    <header className="pt-safe sticky top-0 z-10 border-b border-border/50 bg-bg/85 backdrop-blur-xl">
+    <header className="pt-safe glass sticky top-0 z-10 border-b border-border/50">
       {large ? (
         <>
           <div className="mx-auto flex h-11 max-w-2xl items-center gap-2 px-4">
@@ -155,17 +156,7 @@ function parseNumberText(raw: string): number | undefined {
   return t === '' ? undefined : Number(t)
 }
 
-/** True when the browser can animate and the user hasn't asked for reduced motion (false in tests/jsdom). */
-function canAnimate(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 const SHEET_EXIT_MS = 200
-const DRAG_CLOSE_MS = 160
-/** Drag distances in px, and velocity in px/ms. */
-const DRAG_CLOSE_DISTANCE = 110
-const DRAG_CLOSE_HINT = 36
-const DRAG_CLOSE_VELOCITY = 0.55
 
 /** Renders its children, but while `frozen` keeps showing the last children it rendered unfrozen. */
 const Frozen = memo(
@@ -177,8 +168,8 @@ const Frozen = memo(
 
 /**
  * Bottom sheet on phones, centered dialog on wide screens. Slides in, and out again on close.
- * On touch screens the header (grab handle + title) can be swiped down to dismiss; the sheet body
- * keeps its own scrolling. Escape and the backdrop also close it.
+ * On touch screens the whole sheet can be swiped down to dismiss — from the header, or from content
+ * that is scrolled to the top; the body keeps its own scrolling. Escape and the backdrop also close it.
  */
 export function Sheet({
   open,
@@ -201,9 +192,9 @@ export function Sheet({
   }
 
   const panelRef = useRef<HTMLDivElement>(null)
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const drag = useRef<{ id: number; startY: number; startTime: number; dy: number } | null>(null)
   const titleId = useId()
+
+  useSheetDrag(panelRef, { active: open && !closing, onClose })
 
   useEffect(() => {
     if (!closing) return
@@ -217,70 +208,6 @@ export function Sheet({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
-
-  // A drag that springs back must not leave a transform behind for the next open.
-  useEffect(() => {
-    if (!open) return
-    const el = panelRef.current
-    if (el) {
-      el.style.transition = ''
-      el.style.transform = ''
-    }
-  }, [open])
-
-  useEffect(() => () => clearTimeout(closeTimer.current), [])
-
-  function resetPanel(animate: boolean) {
-    const el = panelRef.current
-    if (!el) return
-    el.style.transition = animate ? 'transform 220ms var(--ease-out-soft)' : ''
-    el.style.transform = animate ? 'translateY(0)' : ''
-  }
-
-  function onDragStart(e: ReactPointerEvent<HTMLDivElement>) {
-    if (closing || e.pointerType === 'mouse' || !open) return
-    const target = e.target as HTMLElement
-    if (target.closest('button, a, input, textarea, select, [role="button"]')) return
-    drag.current = { id: e.pointerId, startY: e.clientY, startTime: performance.now(), dy: 0 }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // Pointer capture is a nicety; dragging still works without it.
-    }
-  }
-
-  function onDragMove(e: ReactPointerEvent<HTMLDivElement>) {
-    const d = drag.current
-    if (!d || d.id !== e.pointerId) return
-    d.dy = Math.max(0, e.clientY - d.startY)
-    const el = panelRef.current
-    if (!el) return
-    el.style.transition = 'none'
-    el.style.transform = `translateY(${d.dy}px)`
-  }
-
-  function onDragEnd(e: ReactPointerEvent<HTMLDivElement>) {
-    const d = drag.current
-    if (!d || d.id !== e.pointerId) return
-    drag.current = null
-    const elapsed = Math.max(1, performance.now() - d.startTime)
-    const velocity = d.dy / elapsed
-    const dismiss = d.dy > DRAG_CLOSE_DISTANCE || (d.dy > DRAG_CLOSE_HINT && velocity > DRAG_CLOSE_VELOCITY)
-    if (!dismiss) return resetPanel(true)
-    if (!canAnimate()) return onClose()
-    const el = panelRef.current
-    if (!el) return onClose()
-    // Finish the gesture ourselves so the panel doesn't jump back up before the exit animation.
-    el.style.transition = `transform ${DRAG_CLOSE_MS}ms ease-in`
-    el.style.transform = 'translateY(100%)'
-    closeTimer.current = setTimeout(onClose, DRAG_CLOSE_MS - 20)
-  }
-
-  function onDragCancel(e: ReactPointerEvent<HTMLDivElement>) {
-    if (drag.current?.id !== e.pointerId) return
-    drag.current = null
-    resetPanel(true)
-  }
 
   if (!open && !closing) return null
   const exiting = !open
@@ -303,13 +230,7 @@ export function Sheet({
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className="shrink-0 touch-none select-none"
-          onPointerDown={onDragStart}
-          onPointerMove={onDragMove}
-          onPointerUp={onDragEnd}
-          onPointerCancel={onDragCancel}
-        >
+        <div className="shrink-0 touch-none select-none">
           {/* Swipe affordance, phones only. */}
           <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden">
             <span aria-hidden className="h-1 w-10 rounded-full bg-border" />

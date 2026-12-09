@@ -321,7 +321,7 @@ export function WorkoutScreen({ id }: { id: string }) {
 
   return (
     <>
-      <header className="pt-safe sticky top-0 z-10 border-b border-border/60 bg-bg/90 backdrop-blur">
+      <header className="pt-safe glass glass-bg-90 sticky top-0 z-10 border-b border-border/60">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-1 px-2">
           <button
             type="button"
