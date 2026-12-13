@@ -40,6 +40,8 @@ the Supabase project ref, database dumps, exports or real user data, and never a
 uploads data.
 
 ## Commit & deploy
+For docs-only changes, “merge/deploy” means merge and push only. Skip deployment, version bumps and tags.
+
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
 2. Commit on a branch (not `main`) and use [Ape Commit](.agents/skills/ape-commit/SKILL.md) to format the message.
 3. Schema changes: new file in `supabase/migrations/`, test locally, then `npx supabase db push --remote`
