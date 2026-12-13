@@ -1,10 +1,11 @@
 // Text editing for the set sheet's on-screen keypad (pure). Text is in display units
 // (kg/lb, km/mi, m:ss); `commitText` converts it back to the stored value.
+import type { KeypadKey } from '../../components/Keypad'
 import type { ExerciseKind, Unit } from '../../domain/types'
 import { displayToMeters, displayWeight, formatDuration, formatNumber, metersToDisplay, round, unitToKg } from '../../domain/units'
 import { parseDecimal, parseInteger, parseTime, type ValueField } from './logic'
 
-export type Key = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '.' | ':' | 'del'
+export type Key = KeypadKey
 
 export interface FieldText {
   text: string

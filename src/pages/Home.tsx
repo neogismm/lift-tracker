@@ -4,6 +4,7 @@ import { Button, Card, Page, PageHeader } from '../components/ui'
 import { store, useActiveWorkout, useRoutines, useSettings, useWorkouts } from '../data/hooks'
 import { nextRoutineDay } from '../domain/rotation'
 import type { Routine, RoutineDay, Workout } from '../domain/types'
+import { BodyweightTodayRow } from '../features/bodyweight/BodyweightCard'
 import { CoverageCard } from '../features/today/CoverageCard'
 import { DayPickerSheet } from '../features/today/DayPickerSheet'
 import { DiscardSheet } from '../features/today/DiscardSheet'
@@ -139,6 +140,8 @@ export default function Home() {
             Start empty workout
           </button>
         )}
+
+        <BodyweightTodayRow now={now} />
 
         <RecentWorkouts workouts={workouts} now={now} />
       </Page>

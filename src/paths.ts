@@ -4,6 +4,7 @@ export const paths = {
   workout: (id: string) => `/workout/${encodeURIComponent(id)}`,
   history: () => '/history',
   progress: () => '/progress',
+  bodyweight: () => '/progress/bodyweight',
   routines: () => '/routines',
   routine: (id: string) => `/routines/${encodeURIComponent(id)}`,
   exercises: () => '/exercises',

@@ -125,6 +125,8 @@ export interface Settings {
   /** Default weight step per equipment, per unit (values are in that unit). */
   steps: Record<Unit, Record<Equipment, number>>
   bodyweightKg?: number
+  /** Target bodyweight, kg (Bodyweight screen). */
+  bodyweightGoalKg?: number
   /** Routine shown on the Today screen. */
   activeRoutineId?: string
   /** Target workouts per week (Today ring + weekly streak). Default DEFAULT_WEEKLY_TARGET. */
