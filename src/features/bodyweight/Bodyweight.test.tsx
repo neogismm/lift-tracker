@@ -92,6 +92,21 @@ describe('Bodyweight screen', () => {
     expect(weightOn(today)).toBe(80)
   })
 
+  it('keeps every tap, even several before a re-render, and caps input at two decimals', async () => {
+    await reset([entry(daysAgo(1), 80.6)])
+    await renderRoute(<Bodyweight />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log weight' }))
+    const keys = within(screen.getByRole('dialog'))
+    const tap = (label: string) => keys.getByRole('button', { name: label }).click()
+    // One act = one batch: each tap must build on the previous one, not on the last render.
+    act(() => ['7', '9', '.', '2', '5', '9'].forEach(tap))
+    act(() => ['Increase by 0.1', 'Increase by 0.1'].forEach(tap))
+    press('Save')
+
+    expect(weightOn(today)).toBe(79.45)
+  })
+
   it('rejects typos outside a plausible range', async () => {
     await reset([entry(today, 80)])
     await renderRoute(<Bodyweight />)

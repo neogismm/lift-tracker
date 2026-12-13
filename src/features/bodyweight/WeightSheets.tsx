@@ -129,9 +129,9 @@ function LogWeightBody({ entry, onDone }: { entry?: BodyweightEntry; onDone: () 
         label={`Weight · ${unit}`}
         unit={unit}
         value={value}
-        onChange={(v) => {
+        onEdit={(update) => {
           setError(null)
-          setValue(v)
+          setValue(update)
         }}
         hint={hint}
         error={error}
@@ -204,9 +204,9 @@ function GoalBody({ onDone }: { onDone: () => void }) {
         label={`Goal · ${unit}`}
         unit={unit}
         value={value}
-        onChange={(v) => {
+        onEdit={(update) => {
           setError(null)
-          setValue(v)
+          setValue(update)
         }}
         hint={latest ? `Now ${fmt(latest.weightKg, unit)}` : 'Shown as a line on your trend'}
         error={error}
@@ -240,7 +240,7 @@ function WeightPad({
   label,
   unit,
   value,
-  onChange,
+  onEdit,
   hint,
   error,
   onSubmit,
@@ -248,17 +248,23 @@ function WeightPad({
   label: string
   unit: Unit
   value: FieldText
-  onChange: (value: FieldText) => void
+  /** Gets an updater, so taps that land before a re-render still build on each other. */
+  onEdit: (update: (value: FieldText) => FieldText) => void
   hint: string
   error: string | null
   onSubmit: () => void
 }) {
-  const press = (key: KeypadKey) => onChange(pressKey(value, key, RULES))
-  const stepBy = (dir: -1 | 1) => {
-    const n = parseDecimal(value.text)
-    if (n == null) return
-    onChange({ text: formatNumber(Math.max(0, round(n + dir * STEP, 2))), fresh: false })
-  }
+  // Scales show one or two decimals; a third digit is a slip.
+  const press = (key: KeypadKey) =>
+    onEdit((v) => {
+      const next = pressKey(v, key, RULES)
+      return /\.\d{3}/.test(next.text) ? v : next
+    })
+  const stepBy = (dir: -1 | 1) =>
+    onEdit((v) => {
+      const n = parseDecimal(v.text)
+      return n == null ? v : { text: formatNumber(Math.max(0, round(n + dir * STEP, 2))), fresh: false }
+    })
 
   const pressRef = useRef(press)
   const submitRef = useRef(onSubmit)
