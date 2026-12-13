@@ -40,7 +40,7 @@ the Supabase project ref, database dumps, exports or real user data, and never a
 uploads data.
 
 ## Commit & deploy
-For docs-only changes: Skip deployment, version bumps and tags.
+Skip deployments, version bumps and tags for docs-only changes.
 
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
 2. Commit on a branch (not `main`) and use [Ape Commit](.agents/skills/ape-commit/SKILL.md) to format the message.
