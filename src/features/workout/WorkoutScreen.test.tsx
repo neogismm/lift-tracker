@@ -129,6 +129,7 @@ describe('Workout logger', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     expect(screen.getByText('Workout complete')).toBeTruthy()
+    expect(screen.queryByText('Name this workout')).toBeNull() // routine day names are kept
     const finished = saved(w.id)
     expect(finished.endedAt).toBeGreaterThan(0)
     expect(finished.exercises).toHaveLength(1) // empty exercises dropped
@@ -259,6 +260,52 @@ describe('Workout logger', () => {
     press(sheet, '9')
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     expect(saved(w.id).exercises[0].sets[0]).toMatchObject({ done: true, weightKg: 50, reps: 9 })
+  })
+
+  it('suggests a name after finishing a workout with an automatic name', async () => {
+    const w: Workout = {
+      id: 'live-auto-name',
+      name: 'Evening workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [
+        {
+          id: 'e1',
+          exerciseId: BENCH,
+          sets: [1, 2, 3].map((i) => ({ id: `s${i}`, type: 'working' as const, done: true, weightKg: 60, reps: 8, completedAt: Date.now() })),
+        },
+      ],
+    }
+    await replaceWorkouts([w])
+    await open(w.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(screen.getByText('Name this workout')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chest' }))
+    expect(saved(w.id).name).toBe('Chest')
+    expect(screen.getByRole('button', { name: 'Chest' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('Renamed to Chest')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(saved(w.id).name).toBe('Evening workout')
+    expect(screen.getByText('Name this workout')).toBeTruthy() // the card stays to pick again
+  })
+
+  it('renames a finished workout from its title, with suggestions', async () => {
+    const w = { ...historyWithRowAndBench(), id: 'finished-rename' }
+    await replaceWorkouts([w])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename workout: Pull' }))
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual([
+      'Back & Chest',
+      'Upper body',
+      'Back day',
+    ])
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Upper body' }))
+    expect(saved(w.id).name).toBe('Upper body')
+    expect(screen.getByRole('heading', { name: 'Upper body' })).toBeTruthy()
   })
 
   it('shows not found for unknown ids', async () => {

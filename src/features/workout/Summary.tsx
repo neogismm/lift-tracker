@@ -1,11 +1,14 @@
+import { useState } from 'react'
 import { Button, Card } from '../../components/ui'
 import type { PersonalRecord } from '../../domain/analytics'
 import type { Exercise, Unit, Workout } from '../../domain/types'
 import { displayWeight, formatDuration } from '../../domain/units'
+import { isAutoName, type MuscleShare } from '../../domain/workoutName'
 import { formatSets } from '../exercise-detail/formatSets'
 import { RoutineSyncCard } from '../routine-sync/RoutineSyncCard'
 import { ShareWorkoutButton } from '../share/ShareWorkoutButton'
 import { PR_LABEL, formatPRValue, groupPRsByExercise, summarizeWorkout } from './logic'
+import { NameSuggestionsCard } from './WorkoutName'
 
 /** Small entrance stagger: 60 ms steps, capped so nothing waits long. */
 const riseDelay = (step: number) => ({ animationDelay: `${Math.min(step, 5) * 60}ms` })
@@ -15,15 +18,20 @@ export function WorkoutSummary({
   prs,
   unit,
   exercisesById,
+  naming,
   onDone,
 }: {
   workout: Workout
   prs: PersonalRecord[]
   unit: Unit
   exercisesById: Map<string, Exercise>
+  /** Name suggestions; the card shows only while the workout had an automatic name at finish. */
+  naming?: { names: string[]; shares: MuscleShare[]; onPick: (name: string) => void; onCustom: () => void }
   onDone: () => void
 }) {
   const s = summarizeWorkout(workout, exercisesById)
+  // Decided once, so the card stays put (showing the picked chip) after a rename.
+  const [showNaming] = useState(() => isAutoName(workout.name) && (naming?.names.length ?? 0) > 0)
   const name = (id: string) => exercisesById.get(id)?.name ?? 'Unknown exercise'
 
   return (
@@ -45,6 +53,18 @@ export function WorkoutSummary({
         <Stat label="Sets" value={String(s.sets)} delay={2} />
         <Stat label={`Volume (${unit})`} value={Math.round(displayWeight(s.volumeKg, unit)).toLocaleString()} delay={3} />
       </div>
+
+      {showNaming && naming && (
+        <div className="animate-rise" style={riseDelay(4)}>
+          <NameSuggestionsCard
+            names={naming.names}
+            shares={naming.shares}
+            current={workout.name}
+            onPick={naming.onPick}
+            onCustom={naming.onCustom}
+          />
+        </div>
+      )}
 
       {prs.length > 0 && (
         <div className="animate-rise" style={riseDelay(4)}>
