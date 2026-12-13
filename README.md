@@ -1,13 +1,18 @@
-# Lift Tracker
+<h1 align="center">
+  <img src="public/icon.svg" width="72" height="72" alt=""><br>
+  Lift Tracker
+</h1>
 
-Workout tracker — installable web app, offline-first, Supabase sync, Google sign-in. See [AGENTS.md](AGENTS.md)
-and [docs/database.md](docs/database.md).
+<p align="center">
+  An offline-first PWA built with React, TypeScript, Vite, Tailwind CSS and Supabase.
+</p>
 
-```sh
-npm install
-npm run dev        # uses .env.local (Supabase); VITE_STORE=local for a no-login local store
-npm run check      # typecheck + lint + tests
-npm run test:db    # database tests (needs `npx supabase start`)
-npm run db -- --help  # query/export/import the database
-npm run deploy     # build + deploy to Firebase Hosting
-```
+<p align="center">
+  <strong><a href="https://lift-tracker.smara.fyi">Open app ↗</a></strong>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/today.png"><img src="docs/screenshots/today.png" width="32%" alt="Today — weekly workouts and muscle coverage"></a>
+  <a href="docs/screenshots/workout.png"><img src="docs/screenshots/workout.png" width="32%" alt="Workout — bench press sets and rest timer"></a>
+  <a href="docs/screenshots/progress.png"><img src="docs/screenshots/progress.png" width="32%" alt="Progress — bodyweight trend and weekly streak"></a>
+</p>
