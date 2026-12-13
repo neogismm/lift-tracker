@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
-import { Button, EmptyState, Page, PageHeader, Sheet, TextInput } from '../../components/ui'
+import { Button, EmptyState, Page, PageHeader, Sheet } from '../../components/ui'
 import { store, useData, useExercises } from '../../data/hooks'
 import {
   MUSCLE_GROUPS,
@@ -13,6 +13,7 @@ import {
 import { getExerciseSessions } from '../../domain/history'
 import { suggestNext, type SuggestInput, type Suggestion } from '../../domain/progression'
 import type { Exercise, SetType, Workout } from '../../domain/types'
+import { suggestWorkoutNames, workoutMuscleShares, type MuscleShare } from '../../domain/workoutName'
 import { formatDuration, stepFor } from '../../domain/units'
 import { paths } from '../../paths'
 import type { ExerciseFilter } from '../exercises/search'
@@ -59,6 +60,7 @@ import { useRevealSet } from './useRevealSet'
 import { useUndoNotice } from './useUndoNotice'
 import { useWakeLock } from './useWakeLock'
 import { useWorkoutDraft } from './useWorkoutDraft'
+import { PencilIcon, RenameSheet } from './WorkoutName'
 
 function fallbackExercise(id: string): Exercise {
   return { id, name: 'Deleted exercise', kind: 'weight_reps', equipment: 'other', primaryMuscles: [], secondaryMuscles: [], perHand: false, isCustom: true }
@@ -71,6 +73,16 @@ function safeSuggest(input: SuggestInput): Suggestion | null {
   } catch (err) {
     console.error('suggestNext failed', err)
     return null
+  }
+}
+
+// Name suggestions are a nicety: never let them break finishing or renaming.
+function safeNaming(workout: Workout, byId: Map<string, Exercise>, past: readonly Workout[]): { names: string[]; shares: MuscleShare[] } {
+  try {
+    return { names: suggestWorkoutNames(workout, byId, past), shares: workoutMuscleShares(workout, byId) }
+  } catch (err) {
+    console.error('workout name suggestions failed', err)
+    return { names: [], shares: [] }
   }
 }
 
@@ -96,7 +108,12 @@ export function WorkoutScreen({ id }: { id: string }) {
   const workout = draft.draft ?? stored
   const unit = settings.unit
 
-  const [summary, setSummary] = useState<{ workout: Workout; prs: PersonalRecord[] } | null>(null)
+  const [summary, setSummary] = useState<{
+    workout: Workout
+    prs: PersonalRecord[]
+    names: string[]
+    shares: MuscleShare[]
+  } | null>(null)
   const [dialog, setDialog] = useState<DialogSpec | null>(null)
   const [picker, setPicker] = useState<PickerState>(null)
   const [suggestKey, setSuggestKey] = useState<MuscleGroupKey | null>(null)
@@ -226,7 +243,7 @@ export function WorkoutScreen({ id }: { id: string }) {
       restTimer.stop()
       if (isLive) {
         const all = workouts.map((w) => (w.id === final.id ? final : w))
-        setSummary({ workout: final, prs: safeDetectPRs(final, all, byId) })
+        setSummary({ workout: final, prs: safeDetectPRs(final, all, byId), ...safeNaming(final, byId, all) })
       } else {
         goBack()
       }
@@ -267,15 +284,57 @@ export function WorkoutScreen({ id }: { id: string }) {
     [latestWorkout, reveal, startRest, contexts],
   )
 
+  /** Renames (saved right away) and keeps the summary in step; `withUndo` offers to put the old name back. */
+  const showUndo = undo.show
+  const rename = useCallback(
+    function renameTo(name: string, withUndo: boolean) {
+      const previous = draft.latest()?.name ?? ''
+      if (name === previous) return
+      draft.update((w) => ({ ...w, name }), { immediate: true })
+      setSummary((s) => (s ? { ...s, workout: { ...s.workout, name } } : s))
+      if (withUndo) showUndo(`Renamed to ${name}`, () => renameTo(previous, false))
+    },
+    [draft, showUndo],
+  )
+
+  // Suggestions for the rename sheet, from the sets ticked so far.
+  const renameSuggestions = useMemo(
+    () => (renameOpen && workout ? safeNaming(workout, byId, workouts).names : []),
+    [renameOpen, workout, byId, workouts],
+  )
+
+  const renameSheet = (
+    <RenameSheet
+      open={renameOpen}
+      initial={(summary?.workout ?? workout)?.name ?? ''}
+      suggestions={summary ? summary.names : renameSuggestions}
+      onClose={() => setRenameOpen(false)}
+      onSave={(name) => {
+        rename(name, false)
+        setRenameOpen(false)
+      }}
+    />
+  )
+
   if (summary) {
     return (
-      <WorkoutSummary
-        workout={summary.workout}
-        prs={summary.prs}
-        unit={unit}
-        exercisesById={byId}
-        onDone={() => navigate(paths.home(), { replace: true })}
-      />
+      <>
+        <WorkoutSummary
+          workout={summary.workout}
+          prs={summary.prs}
+          unit={unit}
+          exercisesById={byId}
+          naming={{
+            names: summary.names,
+            shares: summary.shares,
+            onPick: (name) => rename(name, true),
+            onCustom: () => setRenameOpen(true),
+          }}
+          onDone={() => navigate(paths.home(), { replace: true })}
+        />
+        {renameSheet}
+        <UndoToast notice={undo.notice} onDismiss={undo.dismiss} />
+      </>
     )
   }
 
@@ -334,7 +393,15 @@ export function WorkoutScreen({ id }: { id: string }) {
             </svg>
           </button>
           <div className="min-w-0 flex-1 px-1">
-            <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{workout.name || 'Workout'}</h1>
+            <button
+              type="button"
+              aria-label={`Rename workout: ${workout.name || 'Workout'}`}
+              className="-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 active:bg-surface-2"
+              onClick={() => setRenameOpen(true)}
+            >
+              <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{workout.name || 'Workout'}</h1>
+              {!live && <PencilIcon className="text-muted" />}
+            </button>
             {live ? (
               <div className="truncate text-[11.5px] text-muted tabular-nums">
                 <Elapsed since={workout.startedAt} /> · {progress.done}/{progress.total} sets · {formatVolume(liveVolumeKg, unit)}
@@ -531,17 +598,7 @@ export function WorkoutScreen({ id }: { id: string }) {
 
       <ChoiceDialog spec={dialog} onClose={() => setDialog(null)} />
 
-      <Sheet open={renameOpen} onClose={() => setRenameOpen(false)} title="Rename workout">
-        {renameOpen && (
-          <RenameForm
-            initial={workout.name}
-            onSave={(name) => {
-              draft.update((w) => ({ ...w, name }), { immediate: true })
-              setRenameOpen(false)
-            }}
-          />
-        )}
-      </Sheet>
+      {renameSheet}
 
       {!live && (
         <Sheet open={timesOpen} onClose={() => setTimesOpen(false)} title="Date & duration">
@@ -628,29 +685,3 @@ function EditTimes({
   )
 }
 
-function RenameForm({ initial, onSave }: { initial: string; onSave: (name: string) => void }) {
-  const [name, setName] = useState(initial)
-  const save = () => onSave(name.trim() || 'Workout')
-  return (
-    <form
-      className="flex flex-col gap-3 p-4"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save()
-      }}
-    >
-      <TextInput aria-label="Workout name" autoFocus enterKeyHint="done" value={name} onChange={(e) => setName(e.target.value)} />
-      <Button type="submit" variant="primary" size="lg">
-        Save
-      </Button>
-    </form>
-  )
-}
-
-function PencilIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
-      <path d="M4 20h4L19 9l-4-4L4 16v4z" />
-    </svg>
-  )
-}
