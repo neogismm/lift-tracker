@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Keypad } from '../../components/Keypad'
 import type { Exercise, PlateConfig, SetType, Unit, WorkoutSet } from '../../domain/types'
 import { formatNumber } from '../../domain/units'
 import { supportsPlates } from '../workout-tools'
@@ -233,18 +234,7 @@ export function SetSheet(props: SetSheetProps) {
           ))}
         </div>
       ) : (
-        <div role="group" aria-label="Keypad" className="grid grid-cols-3 gap-1.5">
-          {(['1', '2', '3', '4', '5', '6', '7', '8', '9'] as Key[]).map((k) => (
-            <KeyButton key={k} onClick={() => press(k)}>
-              {k}
-            </KeyButton>
-          ))}
-          {extraKey ? <KeyButton onClick={() => press(extraKey)}>{extraKey}</KeyButton> : <span aria-hidden />}
-          <KeyButton onClick={() => press('0')}>0</KeyButton>
-          <KeyButton label="Delete digit" onClick={() => press('del')}>
-            <BackspaceIcon />
-          </KeyButton>
-        </div>
+        <Keypad onKey={press} extraKey={extraKey} />
       )}
 
       {logged ? (
@@ -334,19 +324,6 @@ function PadButton({ label, onClick, disabled, children }: { label: string; onCl
   )
 }
 
-function KeyButton({ label, onClick, children }: { label?: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      className="flex h-12 items-center justify-center rounded-xl bg-surface-2/60 text-[23px] font-medium tabular-nums active:bg-border"
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  )
-}
-
 function PrimaryButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <button
@@ -363,15 +340,6 @@ function CheckIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M5 12.5l4.5 4.5L19 7.5" />
-    </svg>
-  )
-}
-
-function BackspaceIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M21 5H9l-6 7 6 7h12a1 1 0 001-1V6a1 1 0 00-1-1z" />
-      <path d="M17 9l-6 6M11 9l6 6" />
     </svg>
   )
 }

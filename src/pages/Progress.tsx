@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { EmptyState, Page, PageHeader, Spinner } from '../components/ui'
-import { useExercises, useSettings, useWorkouts } from '../data/hooks'
+import { useBodyweight, useExercises, useSettings, useWorkouts } from '../data/hooks'
 import {
   muscleGroupSets,
   rangeWeeks,
@@ -12,7 +12,8 @@ import {
   type ProgressRange,
 } from '../domain/analytics'
 import { DEFAULT_WEEKLY_TARGET, weeklyStreak } from '../domain/streak'
-import { BodyweightCard } from '../features/bodyweight/BodyweightCard'
+import { BodyweightSummaryCard } from '../features/bodyweight/BodyweightCard'
+import { LogWeightSheet } from '../features/bodyweight/WeightSheets'
 import { RangePicker } from '../features/progress/RangePicker'
 import { paths } from '../paths'
 
@@ -20,6 +21,8 @@ import { paths } from '../paths'
 const ProgressSections = lazy(() =>
   import('../features/progress/ProgressSections').then((m) => ({ default: m.ProgressSections })),
 )
+
+const PERIOD_LABEL: Record<ProgressRange, string> = { '4W': '4 weeks', '12W': '12 weeks', '6M': '6 months', '1Y': '12 months' }
 
 export default function Progress() {
   const workouts = useWorkouts()
@@ -37,6 +40,13 @@ export default function Progress() {
   const lifts = useMemo(() => topLifts(workouts, byId, range, now), [workouts, byId, range, now])
   const prRows = useMemo(() => recentPRs(workouts, byId), [workouts, byId])
   const workoutsById = useMemo(() => new Map(workouts.map((w) => [w.id, w])), [workouts])
+  // Someone tracking bodyweight sees it first; otherwise its "start logging" card waits at the bottom.
+  const tracksBodyweight = useBodyweight().length > 0
+  const [logOpen, setLogOpen] = useState(false)
+  const bodyweight = (
+    <BodyweightSummaryCard days={rangeWeeks(range) * 7} periodLabel={PERIOD_LABEL[range]} now={now} onLog={() => setLogOpen(true)} />
+  )
+  const logSheet = <LogWeightSheet open={logOpen} onClose={() => setLogOpen(false)} />
 
   if (finished.length === 0) {
     return (
@@ -50,8 +60,9 @@ export default function Progress() {
             </Link>
             .
           </EmptyState>
-          <BodyweightCard />
+          {bodyweight}
         </Page>
+        {logSheet}
       </>
     )
   }
@@ -61,6 +72,7 @@ export default function Progress() {
       <PageHeader title="Progress" />
       <Page className="space-y-5">
         <RangePicker value={range} onChange={setRange} />
+        {tracksBodyweight && bodyweight}
         <Suspense fallback={<Spinner />}>
           <ProgressSections
             weeks={weeks}
@@ -76,8 +88,9 @@ export default function Progress() {
             unit={settings.unit}
           />
         </Suspense>
-        <BodyweightCard />
+        {!tracksBodyweight && bodyweight}
       </Page>
+      {logSheet}
     </>
   )
 }

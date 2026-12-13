@@ -1,209 +1,137 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
-import { Button, Card, NumberInput, Sheet, Spinner } from '../../components/ui'
-import { store, useBodyweight, useSettings } from '../../data/hooks'
-import { bodyweightIdFor } from '../../data/store'
-import type { BodyweightEntry, Unit } from '../../domain/types'
-import { displayWeight, formatNumber, formatWeight, KG_PER_LB, unitToKg } from '../../domain/units'
-import { ConfirmSheet } from '../settings/ConfirmSheet'
+// Compact bodyweight entry points: a row on Today and a summary card on Progress. Both lead to the
+// Bodyweight screen, where the full log lives.
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import { Button, Card } from '../../components/ui'
+import { useBodyweight, useSettings } from '../../data/hooks'
+import { displayWeight } from '../../domain/units'
+import { paths } from '../../paths'
+import { ChevronIcon, ScaleIcon } from './BodyweightSections'
 import {
-  changeOverDays,
-  formatEntryDate,
+  addDaysToKey,
+  formatBodyweight,
   formatSignedChange,
   latestEntry,
   localDateKey,
+  relativeDayLabel,
+  trendChange,
+  trendInPeriod,
+  weeklyRate,
 } from './bodyweight'
+import { Sparkline } from './Sparkline'
+import { LogWeightSheet } from './WeightSheets'
 
-// Recharts is heavy; load it only when the card has a trend to show.
-const BodyweightChart = lazy(() => import('./BodyweightChart').then((m) => ({ default: m.BodyweightChart })))
+/** Today shows the row only while you're logging: someone who never weighs in isn't nagged. */
+const TODAY_ROW_DAYS = 30
 
-const MAX_KG = 500
 
-/** Quick "today" log, latest value + 30-day change, and the 7-day average trend. */
-export function BodyweightCard() {
+/** Today screen: latest weigh-in, and a one-tap log button until today's is in. */
+export function BodyweightTodayRow({ now }: { now: number }) {
   const entries = useBodyweight()
   const { unit } = useSettings()
-  const [now] = useState(() => Date.now())
-  const today = localDateKey(now)
-  const todayEntry = entries.find((e) => e.date === today)
+  const [logOpen, setLogOpen] = useState(false)
   const latest = latestEntry(entries)
-  const change = useMemo(() => changeOverDays(entries, 30, now), [entries, now])
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const [draft, setDraft] = useState<number | undefined>(undefined)
+  const today = localDateKey(now)
+  const rate = useMemo(() => weeklyRate(entries, now), [entries, now])
+  if (!latest || latest.date < addDaysToKey(today, -TODAY_ROW_DAYS)) return null
 
-  const delta = change ? displayWeight(change.deltaKg, unit) : 0
-  const changeLabel = change
-    ? Math.abs(delta) < 0.05
-      ? 'no change in 30 days'
-      : `${formatSignedChange(delta)} ${unit} in 30 days`
-    : undefined
-
-  function commitToday() {
-    const value = draft
-    setDraft(undefined)
-    if (value === undefined || !Number.isFinite(value) || value <= 0) return
-    if (value > unitToDisplayMax(unit)) return
-    const weightKg = unitToKg(value, unit)
-    if (todayEntry && Math.abs(todayEntry.weightKg - weightKg) < 1e-9) return
-    store.saveBodyweight({ id: bodyweightIdFor(today), date: today, weightKg, updatedAt: Date.now() })
-  }
-
+  const loggedToday = latest.date === today
+  const rateValue = rate == null ? undefined : displayWeight(rate, unit)
   return (
-    <Card className="space-y-4">
-      <div className="flex min-h-10 items-center justify-between gap-2">
-        <h2 className="font-semibold">Bodyweight</h2>
-        {entries.length > 0 && (
-          <Button variant="ghost" onClick={() => setSheetOpen(true)}>
-            All entries
-          </Button>
-        )}
-      </div>
-
-      {latest ? (
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="text-2xl font-semibold tabular-nums">
-            {formatNumber(displayWeight(latest.weightKg, unit))}
-            <span className="ml-1 text-sm font-normal text-muted">{unit}</span>
+    <Card className="flex items-center overflow-hidden p-0">
+      <Link to={paths.bodyweight()} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 transition-colors active:bg-surface-2">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted">
+          <ScaleIcon />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-muted">Bodyweight</span>
+          <span className="block truncate">
+            <span className="font-semibold tabular-nums">
+              {formatBodyweight(latest.weightKg, unit)} <span className="text-xs font-normal text-muted">{unit}</span>
+            </span>
+            <span className="text-xs text-muted">
+              {' '}
+              · {loggedToday ? 'today' : relativeDayLabel(latest.date, now).toLowerCase()}
+              {loggedToday && rateValue != null && ` · ${formatSignedChange(rateValue)} ${unit}/wk`}
+            </span>
           </span>
-          <span className="text-sm text-muted">{latest.date === today ? 'today' : formatEntryDate(latest.date, now)}</span>
-          {changeLabel && <span className="text-sm text-muted">· {changeLabel}</span>}
-        </div>
-      ) : (
-        <p className="text-sm text-muted">No entries yet. Log your weight below to start tracking your trend.</p>
+        </span>
+        {loggedToday && <ChevronIcon />}
+      </Link>
+      {!loggedToday && (
+        <Button variant="primary" size="sm" className="mr-3" onClick={() => setLogOpen(true)}>
+          Log today
+        </Button>
       )}
-
-      <div className="flex min-h-10 items-center justify-between gap-3">
-        <div className="min-w-0">
-          <label htmlFor="bodyweight-today" className="text-sm">
-            Today
-          </label>
-          <div className="text-xs text-muted">{todayEntry ? 'Saved' : latest ? `Last logged ${formatEntryDate(latest.date, now)}` : 'Log your weight'}</div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="w-24">
-            <NumberInput
-              id="bodyweight-today"
-              aria-label={`Bodyweight today in ${unit}`}
-              value={todayEntry === undefined ? undefined : displayWeight(todayEntry.weightKg, unit)}
-              onValueChange={setDraft}
-              onFocus={() => setDraft(undefined)}
-              onBlur={commitToday}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              placeholder="—"
-            />
-          </div>
-          <span className="w-5 text-sm text-muted">{unit}</span>
-        </div>
-      </div>
-
-      {entries.length >= 2 && (
-        <Suspense fallback={<Spinner />}>
-          <BodyweightChart entries={entries} unit={unit} />
-        </Suspense>
-      )}
-
-      <AllEntriesSheet
-        open={sheetOpen}
-        entries={entries}
-        unit={unit}
-        now={now}
-        onClose={() => setSheetOpen(false)}
-      />
+      <LogWeightSheet open={logOpen} onClose={() => setLogOpen(false)} />
     </Card>
   )
 }
 
-function unitToDisplayMax(unit: Unit): number {
-  return unit === 'kg' ? MAX_KG : MAX_KG / KG_PER_LB
-}
-
-function AllEntriesSheet({
-  open,
-  entries,
-  unit,
+/** Progress screen: latest weigh-in and how the trend moved over the page's range. */
+export function BodyweightSummaryCard({
+  days,
+  periodLabel,
   now,
-  onClose,
+  onLog,
 }: {
-  open: boolean
-  entries: BodyweightEntry[]
-  unit: Unit
+  days: number
+  periodLabel: string
   now: number
-  onClose: () => void
+  /** Opens the log sheet (owned by the page: logging the first entry moves this card). */
+  onLog: () => void
 }) {
-  const [toDelete, setToDelete] = useState<BodyweightEntry | null>(null)
-  return (
-    <Sheet open={open} onClose={onClose} title="Bodyweight entries">
-      <div className="divide-y divide-border/60 px-4">
-        {entries.map((entry) => (
-          <EntryRow key={entry.id} entry={entry} unit={unit} now={now} onDelete={() => setToDelete(entry)} />
-        ))}
-      </div>
-      <ConfirmSheet
-        open={toDelete !== null}
-        title="Delete entry?"
-        confirmLabel="Delete"
-        danger
-        onConfirm={() => toDelete && store.deleteBodyweight(toDelete.id)}
-        onClose={() => setToDelete(null)}
-      >
-        {toDelete && (
-          <p>
-            Remove the {formatEntryDate(toDelete.date, now)} entry ({formatWeight(toDelete.weightKg, unit)})? This can't be
-            undone.
-          </p>
-        )}
-      </ConfirmSheet>
-    </Sheet>
-  )
-}
+  const entries = useBodyweight()
+  const { unit } = useSettings()
+  const latest = latestEntry(entries)
+  const points = useMemo(() => trendInPeriod(entries, days, now), [entries, days, now])
+  const change = useMemo(() => trendChange(entries, days, now), [entries, days, now])
 
-function EntryRow({
-  entry,
-  unit,
-  now,
-  onDelete,
-}: {
-  entry: BodyweightEntry
-  unit: Unit
-  now: number
-  onDelete: () => void
-}) {
-  const [draft, setDraft] = useState<number | undefined>(undefined)
-  const label = entry.date === localDateKey(now) ? 'Today' : formatEntryDate(entry.date, now)
-
-  function commit() {
-    const value = draft
-    setDraft(undefined)
-    if (value === undefined || !Number.isFinite(value) || value <= 0) return
-    if (value > unitToDisplayMax(unit)) return
-    const weightKg = unitToKg(value, unit)
-    if (Math.abs(entry.weightKg - weightKg) < 1e-9) return
-    store.saveBodyweight({ ...entry, weightKg })
+  if (!latest) {
+    return (
+      <Card className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted">
+          <ScaleIcon />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">Bodyweight</div>
+          <div className="text-xs text-muted">Log your weight to see its trend here.</div>
+        </div>
+        <Button size="sm" onClick={onLog}>
+          Log weight
+        </Button>
+      </Card>
+    )
   }
 
+  const delta = change ? displayWeight(change.deltaKg, unit) : undefined
   return (
-    <div className="flex min-h-14 items-center gap-2 py-1">
-      <div className="min-w-0 flex-1 truncate text-sm">{label}</div>
-      <div className="w-24 shrink-0">
-        <NumberInput
-          aria-label={`Weight on ${formatEntryDate(entry.date, now)} in ${unit}`}
-          value={displayWeight(entry.weightKg, unit)}
-          onValueChange={setDraft}
-          onFocus={() => setDraft(undefined)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
+    <Link to={paths.bodyweight()} className="card block transition-colors active:bg-surface-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">Bodyweight</h2>
+        <ChevronIcon />
       </div>
-      <span className="w-5 text-sm text-muted">{unit}</span>
-      <button
-        type="button"
-        aria-label={`Delete entry from ${formatEntryDate(entry.date, now)}`}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
-        onClick={onDelete}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
-        </svg>
-      </button>
-    </div>
+      <div className="mt-1 flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-2xl font-semibold tabular-nums">
+            {formatBodyweight(latest.weightKg, unit)}
+            <span className="ml-1 text-sm font-normal text-muted">{unit}</span>
+          </div>
+          <div className="truncate text-xs text-muted">
+            {delta == null ? (
+              relativeDayLabel(latest.date, now)
+            ) : (
+              <>
+                <span className="font-medium text-text tabular-nums">
+                  {Math.abs(delta) < 0.05 ? '±0' : formatSignedChange(delta)} {unit}
+                </span>{' '}
+                in {periodLabel}
+              </>
+            )}
+          </div>
+        </div>
+        <Sparkline points={points} className="mb-1 h-10 w-32 shrink-0 text-accent" />
+      </div>
+    </Link>
   )
 }
