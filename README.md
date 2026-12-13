@@ -4,6 +4,10 @@
 </h1>
 
 <p align="center">
+  An offline-first PWA built with React, TypeScript, Vite, Tailwind CSS and Supabase.
+</p>
+
+<p align="center">
   <strong><a href="https://lift-tracker.smara.fyi">Open app ↗</a></strong>
 </p>
 
