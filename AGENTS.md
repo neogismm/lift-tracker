@@ -44,6 +44,7 @@ Skip deployments, version bumps and tags for docs-only changes.
 
 1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
 2. Commit on a branch (not `main`) and use [Ape Commit](.agents/skills/ape-commit/SKILL.md) to format the message.
+   Commit only once the user has approved the finished change; keep iterations uncommitted.
 3. Schema changes: new file in `supabase/migrations/`, test locally, then `npx supabase db push --remote`
    (the CLI reads the token from `~/.supabase/access-token` (mode 600) or `SUPABASE_ACCESS_TOKEN`; if
    `npx supabase migration list --remote` works, don't ask for it; never use `supabase login`/`logout`, which

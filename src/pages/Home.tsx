@@ -11,7 +11,7 @@ import { DiscardSheet } from '../features/today/DiscardSheet'
 import { RecentWorkouts } from '../features/today/RecentWorkouts'
 import { RoutineCard } from '../features/today/RoutineCard'
 import { beginWorkout, emptyWorkout, workoutFromRoutineDay } from '../features/today/startWorkout'
-import { greeting, pickRoutine, weeklyTargetOf } from '../features/today/summary'
+import { doneSetCount, greeting, pickRoutine, weeklyTargetOf } from '../features/today/summary'
 import { useNow } from '../features/today/useNow'
 import { WeeklyCard } from '../features/today/WeeklyCard'
 import { WeeklyTargetSheet } from '../features/today/WeeklyTargetSheet'
@@ -40,6 +40,8 @@ export default function Home() {
     [routine, liveRoutines],
   )
   const weeklyTarget = weeklyTargetOf(settings)
+  // No workouts yet (not even one in progress): the week's stats would all be zero.
+  const firstRun = workouts.length === 0
 
   const [pickingDay, setPickingDay] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
@@ -58,6 +60,22 @@ export default function Home() {
   const resumeActive = () => active && navigate(paths.workout(active.id))
 
   const dateLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(now)
+
+  const logged = active ? doneSetCount(active) : 0
+  const alternatives = (
+    <div className="mt-2 grid grid-cols-2 gap-2">
+      {liveRoutines.some((r) => r.days.length > 0) ? (
+        <Button size="sm" onClick={() => setPickingDay(true)} aria-label="Pick a different day">
+          Other day
+        </Button>
+      ) : (
+        <Button size="sm" className="px-1" onClick={() => navigate(paths.routine(routine?.id ?? 'new'))}>
+          {routine ? 'Edit routine' : 'Create a routine'}
+        </Button>
+      )}
+      <Button size="sm" onClick={startEmpty}>Empty workout</Button>
+    </div>
+  )
 
   return (
     <>
@@ -80,65 +98,68 @@ export default function Home() {
         }
       />
       <Page className="flex flex-col gap-4">
-        <WeeklyCard workouts={workouts} now={now} target={weeklyTarget} onOpen={() => setTargetOpen(true)} />
-
-        <CoverageCard />
-
-        {routine ? (
+        {/* What to train now comes first; the week's stats follow. */}
+        {active ? (
+          <Card>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <span className="size-2 rounded-full bg-accent" />
+                In progress
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-my-2 -mr-3 text-muted active:text-danger"
+                aria-label={`Discard in-progress workout ${active.name}`}
+                onClick={() => setConflict({})}
+              >
+                Discard
+              </Button>
+            </div>
+            <p className="mt-1 text-sm text-muted tabular-nums">
+              {logged} {logged === 1 ? 'set' : 'sets'} logged
+            </p>
+            <Button variant="primary" size="lg" className="mt-4 w-full" onClick={resumeActive}>
+              <span className="truncate">Resume {active.name}</span>
+            </Button>
+            {alternatives}
+          </Card>
+        ) : routine ? (
           <RoutineCard
             routine={routine}
             day={nextDay}
             workouts={workouts}
             now={now}
-            active={active}
             onStart={(day) => startDay(routine, day)}
-            onPickDay={() => setPickingDay(true)}
-            onResume={resumeActive}
-            onDiscard={() => setConflict({})}
-          />
-        ) : (
-          <Card className="flex flex-col items-center gap-3 px-6 py-8 text-center">
-            <div className="text-lg font-semibold">Train what you need</div>
-            <p className="text-sm text-muted">
-              Start a workout and pick from the muscles you haven’t hit this week. Prefer a fixed split? Set up a routine instead.
-            </p>
-            {active && (
-              <div className="mt-2 flex w-full max-w-xs flex-col gap-2">
-                <Button variant="primary" size="lg" className="w-full" onClick={resumeActive}>
-                  <span className="truncate">Resume {active.name}</span>
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setConflict({})}
-                  className="min-h-10 rounded-lg text-sm text-muted transition-colors active:bg-surface-2 active:text-danger"
-                >
-                  Discard workout
-                </button>
-              </div>
+          >
+            {nextDay ? alternatives : (
+              <Button variant="primary" size="lg" onClick={startEmpty}>Start empty workout</Button>
             )}
-            <div className={`${active ? '' : 'mt-2'} flex w-full max-w-xs flex-col gap-2`}>
-              <Button variant={active ? 'secondary' : 'primary'} size="lg" onClick={startEmpty}>
-                Start workout
-              </Button>
-              <button
-                type="button"
-                onClick={() => navigate(paths.routine('new'))}
-                className="min-h-11 w-full rounded-lg text-sm text-muted transition-colors active:text-text"
-              >
-                Create a routine
-              </button>
-            </div>
+          </RoutineCard>
+        ) : (
+          <Card>
+            <h2 className="text-lg font-semibold">{firstRun ? 'Log your first workout' : 'Train what you need'}</h2>
+            <p className="mt-1 text-sm text-muted">
+              {firstRun ? 'Add exercises as you go.' : 'Pick muscles you haven’t trained this week.'}
+            </p>
+            <Button variant="primary" size="lg" className="mt-4 w-full" onClick={startEmpty}>
+              Start workout
+            </Button>
+            <Button className="mt-2 w-full" onClick={() => navigate(paths.routine('new'))}>
+              Create a routine
+            </Button>
           </Card>
         )}
 
-        {routine && (
-          <button
-            type="button"
-            onClick={startEmpty}
-            className="-mt-1 min-h-11 self-center px-4 text-sm text-muted transition-colors active:text-text"
-          >
-            Start empty workout
-          </button>
+        {firstRun ? (
+          <p className="px-4 text-sm text-muted">
+            After your first workout, track your weekly streak and muscle coverage here.
+          </p>
+        ) : (
+          <>
+            <WeeklyCard workouts={workouts} now={now} target={weeklyTarget} onOpen={() => setTargetOpen(true)} />
+            <CoverageCard />
+          </>
         )}
 
         <BodyweightTodayRow now={now} />

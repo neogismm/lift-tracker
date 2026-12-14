@@ -68,7 +68,7 @@ describe('Today', () => {
       expect(screen.getByRole('button', { name: /Resume Push/ })).toBeTruthy()
 
       // Starting another opens the resume/discard dialog instead.
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start empty workout' })))
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Empty workout' })))
       expect(screen.getByRole('dialog')).toBeTruthy()
       expect(activeWorkout()!.id).toBe(first.id)
 
@@ -93,6 +93,7 @@ describe('Today', () => {
       cleanup()
 
       await renderAt('/')
+      expect(screen.getByText('1 set logged')).toBeTruthy()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /Discard in-progress workout/ })))
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discard Push' })))
       expect(activeWorkout()).toBeTruthy()
@@ -106,6 +107,12 @@ describe('Today', () => {
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pick a different day' })))
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Legs/ })))
       expect(activeWorkout()!.name).toBe('Legs')
+      cleanup()
+
+      await renderAt('/')
+      expect(screen.getByRole('button', { name: 'Resume Legs' })).toBeTruthy()
+      expect(screen.getByText('0 sets logged')).toBeTruthy()
+      expect(screen.queryByText(/Last done/)).toBeNull()
     })
 
     it('shows weekly progress and updates the target from the card', async () => {
@@ -122,6 +129,15 @@ describe('Today', () => {
 
       expect(store.getSnapshot().settings.weeklyTarget).toBe(5)
       expect(screen.getByRole('button', { name: /of 5 workouts/ })).toBeTruthy()
+    })
+
+    it('puts the start card above the weekly stats', async () => {
+      await renderAt('/')
+      const start = screen.getByRole('button', { name: 'Start Push' })
+      const weekly = screen.getByRole('button', { name: /This week: / })
+      const coverage = screen.getByRole('heading', { name: 'This week' })
+      expect(start.compareDocumentPosition(weekly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(start.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
     it('shows at most three recent workouts and links to History', async () => {
@@ -147,9 +163,16 @@ describe('Today', () => {
 
     it('shows the empty state with create-routine and empty-workout actions', async () => {
       await renderAt('/')
-      expect(screen.getByText('Train what you need')).toBeTruthy()
+      expect(screen.getByText('Log your first workout')).toBeTruthy()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create a routine' })))
       expect(pathname()).toBe('/routines/new')
+    })
+
+    it('replaces the all-zero weekly stats with a hint until the first workout', async () => {
+      await renderAt('/')
+      expect(screen.getByText(/After your first workout/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /This week: / })).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'This week' })).toBeNull()
     })
 
     it('starts an empty workout', async () => {
@@ -158,6 +181,21 @@ describe('Today', () => {
       const w = activeWorkout()!
       expect(w.exercises).toEqual([])
       expect(w.routineId).toBeUndefined()
+    })
+  })
+
+  describe('with history but no routine', () => {
+    beforeEach(async () => {
+      await store.replaceAll({ ...demoData(), routines: [] })
+    })
+
+    it('shows the free-training card above the weekly stats', async () => {
+      await renderAt('/')
+      expect(screen.getByText('Train what you need')).toBeTruthy()
+      const start = screen.getByRole('button', { name: 'Start workout' })
+      const weekly = screen.getByRole('button', { name: /This week: / })
+      expect(start.compareDocumentPosition(weekly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.queryByText(/After your first workout/)).toBeNull()
     })
   })
 })
