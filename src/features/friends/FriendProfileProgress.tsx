@@ -2,7 +2,6 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { EmptyState, Spinner } from '../../components/ui'
 import {
   muscleGroupSets,
-  rangeWeeks,
   recentPRs,
   topLifts,
   weeklyVolume,
@@ -39,7 +38,7 @@ export function FriendProfileProgress({
   const target = DEFAULT_WEEKLY_TARGET
   const streak = useMemo(() => weeklyStreak(workouts, target, now), [workouts, target, now])
   const weeks = useMemo(() => weeklyWorkoutCounts(workouts, range, now), [workouts, range, now])
-  const muscleStats = useMemo(() => muscleGroupSets(workouts, exercisesById, range, now), [workouts, exercisesById, range, now])
+  const muscleSets = useMemo(() => muscleGroupSets(workouts, exercisesById, range, now), [workouts, exercisesById, range, now])
   const volume = useMemo(() => weeklyVolume(workouts, exercisesById, range, now), [workouts, exercisesById, range, now])
   const lifts = useMemo(() => topLifts(workouts, exercisesById, range, now), [workouts, exercisesById, range, now])
   const prRows = useMemo(() => recentPRs(workouts, exercisesById), [workouts, exercisesById])
@@ -55,10 +54,9 @@ export function FriendProfileProgress({
       <Suspense fallback={<Spinner />}>
         <ProgressSections
           weeks={weeks}
-          weeksInRange={rangeWeeks(range)}
           target={target}
           streak={streak}
-          muscleStats={muscleStats}
+          muscleSets={muscleSets}
           volume={volume}
           prRows={prRows}
           lifts={lifts}

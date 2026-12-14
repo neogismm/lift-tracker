@@ -6,7 +6,7 @@ import type { PersonalRecord, PRKind } from './index'
 import { detectAllPRs, PR_KIND_ORDER } from './records'
 import { sessionStats } from './stats'
 import { workoutSummary } from './summary'
-import { recentWeekStarts, startOfWeek } from './weeks'
+import { addWeeks, recentWeekStarts, startOfWeek } from './weeks'
 
 // ---------- range ----------
 
@@ -105,27 +105,81 @@ export function muscleGroupKey(muscle: Muscle): MuscleGroupKey | undefined {
   return GROUP_BY_MUSCLE.get(muscle)
 }
 
+/** Default weekly working-set target per tracked muscle group (low end of the 10–20 range). */
+export const DEFAULT_WEEKLY_SET_TARGET = 10
+
+/** Groups the Progress card and the Today coverage view track. The rest get indirect work. */
+export const TRACKED_GROUPS: readonly MuscleGroupKey[] = [
+  'chest',
+  'back',
+  'shoulders',
+  'biceps',
+  'triceps',
+  'core',
+  'quads',
+  'hamstrings',
+  'glutes',
+  'calves',
+]
+
+/** Group → amount per working set (1 primary, ½ secondary; primary wins on overlap). */
+export function groupWeights(exercise: Exercise): Map<MuscleGroupKey, number> {
+  const out = new Map<MuscleGroupKey, number>()
+  const add = (muscle: Muscle, w: number) => {
+    const key = muscleGroupKey(muscle)
+    if (key) out.set(key, Math.max(out.get(key) ?? 0, w))
+  }
+  for (const m of exercise.secondaryMuscles) add(m, 0.5)
+  for (const m of exercise.primaryMuscles) add(m, 1)
+  return out
+}
+
 export interface MuscleGroupStats {
   key: MuscleGroupKey
   label: string
-  /** Primary = 1 set, secondary = ½ set. Working + failure sets only. */
-  thisWeek: number
-  /** Mean per full week in the range; the current partial week is excluded. */
+  /** Mean over `weeksAveraged` full weeks (0 when there are none). */
   avgPerWeek: number
-  /** Sets per week, oldest first, length = weeks in the range. */
+  /** Sets this (partial) week. */
+  thisWeek: number
+  /** Sets per week aligned with MuscleSets.weekStarts; last = current partial week. */
   weeks: number[]
 }
 
-/** Sets per muscle group per week, plus this week's count. */
+export interface MuscleSets {
+  /** Local Monday 00:00 of each week from the window start through the current week, oldest first. */
+  weekStarts: number[]
+  /** Full weeks in the average (= weekStarts.length - 1). 0 = no full week of history yet. */
+  weeksAveraged: number
+  /** All 14 MUSCLE_GROUPS, in MUSCLE_GROUPS order. */
+  groups: MuscleGroupStats[]
+}
+
+/**
+ * Sets per muscle group per week. The window starts at the later of the range start and the week of
+ * the user's first finished workout (across all history), so new users are not averaged against
+ * weeks before they started. The current partial week is the last bucket and never in the average.
+ */
 export function muscleGroupSets(
   workouts: Workout[],
   exercisesById: Map<string, Exercise>,
   range: ProgressRange,
   now: number,
-): MuscleGroupStats[] {
-  const starts = rangeWeekStarts(range, now)
-  const index = new Map(starts.map((s, i) => [s, i]))
-  const byGroup = new Map<MuscleGroupKey, number[]>(MUSCLE_GROUPS.map((g) => [g.key, starts.map(() => 0)]))
+): MuscleSets {
+  const currentWeek = startOfWeek(now)
+  let earliestWeek: number | undefined
+  for (const w of workouts) {
+    if (w.endedAt == null) continue
+    const week = startOfWeek(w.startedAt)
+    if (earliestWeek == null || week < earliestWeek) earliestWeek = week
+  }
+  // Never average over weeks before the user's first finished workout.
+  const rangeStart = rangeWeekStarts(range, now)[0]
+  const firstWeek = earliestWeek == null ? rangeStart : Math.max(rangeStart, earliestWeek)
+  const weekStarts: number[] = []
+  for (let w = firstWeek; w <= currentWeek; w = addWeeks(w, 1)) weekStarts.push(w)
+
+  const index = new Map(weekStarts.map((s, i) => [s, i]))
+  const byGroup = new Map<MuscleGroupKey, number[]>(MUSCLE_GROUPS.map((g) => [g.key, weekStarts.map(() => 0)]))
 
   for (const w of workouts) {
     if (w.endedAt == null) continue
@@ -136,28 +190,54 @@ export function muscleGroupSets(
       if (!exercise) continue
       const sets = entry.sets.filter((s) => s.done && isWorkingSet(s)).length
       if (sets === 0) continue
-      const primary = new Set(exercise.primaryMuscles)
-      const add = (muscle: Muscle, amount: number) => {
-        const key = muscleGroupKey(muscle)
-        if (key) byGroup.get(key)![week] += amount
-      }
-      for (const muscle of primary) add(muscle, sets)
-      for (const muscle of exercise.secondaryMuscles) if (!primary.has(muscle)) add(muscle, sets * 0.5)
+      for (const [key, weight] of groupWeights(exercise)) byGroup.get(key)![week] += sets * weight
     }
   }
 
-  const current = starts.length - 1
-  return MUSCLE_GROUPS.map((g) => {
-    const weeks = byGroup.get(g.key)!
-    const before = weeks.slice(0, current)
-    return {
-      key: g.key,
-      label: g.label,
-      thisWeek: weeks[current],
-      avgPerWeek: before.length > 0 ? before.reduce((a, b) => a + b, 0) / before.length : 0,
-      weeks,
-    }
-  })
+  const weeksAveraged = Math.max(0, weekStarts.length - 1)
+  return {
+    weekStarts,
+    weeksAveraged,
+    groups: MUSCLE_GROUPS.map((g) => {
+      const weeks = byGroup.get(g.key)!
+      const full = weeks.slice(0, weeksAveraged)
+      return {
+        key: g.key,
+        label: g.label,
+        avgPerWeek: full.length > 0 ? full.reduce((a, b) => a + b, 0) / full.length : 0,
+        thisWeek: weeks[weeksAveraged] ?? 0,
+        weeks,
+      }
+    }),
+  }
+}
+
+export interface MuscleGroupWeekStats {
+  /** Full weeks with at least one set. */
+  trainedWeeks: number
+  /** Full weeks in the average. */
+  weeks: number
+  /** Full weeks at or above the weekly target. */
+  weeksAtTarget: number
+  /** Most sets in a full week. */
+  bestWeek: number
+  /** Sets in the current (partial) week. */
+  thisWeek: number
+}
+
+/** Detail-line stats for one group; the last entry of `group.weeks` is the current partial week. */
+export function muscleGroupWeekStats(
+  group: MuscleGroupStats,
+  target: number = DEFAULT_WEEKLY_SET_TARGET,
+): MuscleGroupWeekStats {
+  const full = group.weeks.slice(0, Math.max(0, group.weeks.length - 1))
+  return {
+    trainedWeeks: full.filter((sets) => sets > 0).length,
+    weeks: full.length,
+    weeksAtTarget: full.filter((sets) => sets >= target).length,
+    bestWeek: full.reduce((best, sets) => Math.max(best, sets), 0),
+    thisWeek: group.thisWeek,
+  }
 }
 
 // ---------- volume ----------

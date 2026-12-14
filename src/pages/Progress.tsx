@@ -35,7 +35,7 @@ export default function Progress() {
   const target = settings.weeklyTarget ?? DEFAULT_WEEKLY_TARGET
   const streak = useMemo(() => weeklyStreak(workouts, target, now), [workouts, target, now])
   const weeks = useMemo(() => weeklyWorkoutCounts(workouts, range, now), [workouts, range, now])
-  const muscleStats = useMemo(() => muscleGroupSets(workouts, byId, range, now), [workouts, byId, range, now])
+  const muscleSets = useMemo(() => muscleGroupSets(workouts, byId, range, now), [workouts, byId, range, now])
   const volume = useMemo(() => weeklyVolume(workouts, byId, range, now), [workouts, byId, range, now])
   const lifts = useMemo(() => topLifts(workouts, byId, range, now), [workouts, byId, range, now])
   const prRows = useMemo(() => recentPRs(workouts, byId), [workouts, byId])
@@ -76,10 +76,9 @@ export default function Progress() {
         <Suspense fallback={<Spinner />}>
           <ProgressSections
             weeks={weeks}
-            weeksInRange={rangeWeeks(range)}
             target={target}
             streak={streak}
-            muscleStats={muscleStats}
+            muscleSets={muscleSets}
             volume={volume}
             prRows={prRows}
             lifts={lifts}

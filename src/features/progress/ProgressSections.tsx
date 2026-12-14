@@ -1,4 +1,4 @@
-import type { MuscleGroupStats, RecentPR, TopLift, WeekCount, WeekVolume } from '../../domain/analytics'
+import type { MuscleSets, RecentPR, TopLift, WeekCount, WeekVolume } from '../../domain/analytics'
 import type { StreakInfo } from '../../domain/streak'
 import type { Exercise, Unit, Workout } from '../../domain/types'
 import { ConsistencyCard } from './ConsistencyCard'
@@ -13,10 +13,9 @@ import { VolumeCard } from './VolumeCard'
  */
 export function ProgressSections({
   weeks,
-  weeksInRange,
   target,
   streak,
-  muscleStats,
+  muscleSets,
   volume,
   prRows,
   lifts,
@@ -26,10 +25,9 @@ export function ProgressSections({
   linkExercises = true,
 }: {
   weeks: WeekCount[]
-  weeksInRange: number
   target: number
   streak: StreakInfo
-  muscleStats: MuscleGroupStats[]
+  muscleSets: MuscleSets
   volume: WeekVolume[]
   prRows: RecentPR[]
   lifts: TopLift[]
@@ -42,7 +40,7 @@ export function ProgressSections({
   return (
     <>
       <ConsistencyCard weeks={weeks} streak={streak} target={target} />
-      <MuscleSetsCard stats={muscleStats} weeks={weeksInRange} />
+      <MuscleSetsCard data={muscleSets} showTodayLink={linkExercises} />
       <VolumeCard weeks={volume} unit={unit} />
       <RecentPRsCard
         rows={prRows}
