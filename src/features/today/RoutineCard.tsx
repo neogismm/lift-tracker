@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Button, Card } from '../../components/ui'
 import { useData, useExercises } from '../../data/hooks'
@@ -8,28 +8,21 @@ import { exerciseName } from './exerciseName'
 import { previewsForDay } from './nextDay'
 import { formatAgo, lastDoneOfDay, targetLabel } from './summary'
 
-/** Active routine: the next day with a last-time → suggestion preview and a Start/Resume button. */
+/** Preview the next day after the workout controls. */
 export function RoutineCard({
   routine,
   day,
   workouts,
   now,
-  active,
   onStart,
-  onPickDay,
-  onResume,
-  onDiscard,
+  children,
 }: {
   routine: Routine
   day: RoutineDay | undefined
   workouts: Workout[]
   now: number
-  /** The workout in progress, if any: the primary button resumes it instead of starting another. */
-  active: Workout | undefined
   onStart: (day: RoutineDay) => void
-  onPickDay: () => void
-  onResume: () => void
-  onDiscard: () => void
+  children: ReactNode
 }) {
   const { byId } = useExercises()
   const { settings, exerciseMeta } = useData()
@@ -45,50 +38,36 @@ export function RoutineCard({
 
   return (
     <Card>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted">
         <Link
           to={paths.routine(routine.id)}
-          className="-my-2.5 min-w-0 truncate py-2.5 text-sm text-muted transition-colors active:text-text"
+          className="-my-3 min-w-0 truncate py-3 active:text-text"
         >
-          {routine.name}
+          {routine.name} ›
         </Link>
-        {active ? (
-          <button
-            type="button"
-            onClick={onDiscard}
-            aria-label={`Discard in-progress workout ${active.name}`}
-            className="-mr-2 flex min-h-10 shrink-0 items-center rounded-lg px-2 text-sm text-muted transition-colors active:bg-surface-2 active:text-danger"
-          >
-            Discard
-          </button>
-        ) : (
-          day && routine.days.length > 1 && <span className="shrink-0 text-xs text-muted">Next up</span>
+        {day && (
+          <span className="shrink-0">{last ? `Last done ${formatAgo(last.startedAt, now)}` : 'Not done yet'}</span>
         )}
       </div>
-
       {!day ? (
-        <div className="mt-2 flex flex-col items-stretch gap-2">
+        <div className="mt-3 flex flex-col gap-2">
           <p className="text-sm text-muted">This routine has no days yet.</p>
-          {active && (
-            <Button variant="primary" size="lg" onClick={onResume}>
-              <span className="truncate">Resume {active.name}</span>
-            </Button>
-          )}
-          <Button variant="secondary" onClick={() => navigate(paths.routine(routine.id))}>
+          {children}
+          <Button onClick={() => navigate(paths.routine(routine.id))}>
             Edit routine
           </Button>
         </div>
       ) : (
         <>
-          <div className="mt-0.5 flex items-baseline justify-between gap-3">
-            <h2 className="min-w-0 truncate text-2xl font-semibold">{day.name || 'Untitled day'}</h2>
-            <span className="shrink-0 text-xs text-muted">{last ? `Last done ${formatAgo(last.startedAt, now)}` : 'Not done yet'}</span>
-          </div>
+          <Button variant="primary" size="lg" className="mt-4 w-full" onClick={() => onStart(day)}>
+            <span className="truncate">Start {day.name || 'workout'}</span>
+          </Button>
+          {children}
 
           {day.exercises.length === 0 ? (
             <p className="mt-2 text-sm text-muted">No exercises in this day yet — you can add them during the workout.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-border/40">
+            <ul className="mt-2 divide-y divide-border/40 border-t border-border/60 pt-2">
               {day.exercises.map((re) => {
                 const preview = previews.get(re.id)
                 return (
@@ -114,20 +93,6 @@ export function RoutineCard({
               })}
             </ul>
           )}
-
-          <div className="mt-4 flex gap-2">
-            <Button
-              variant="primary"
-              size="lg"
-              className="min-w-0 flex-1"
-              onClick={active ? onResume : () => onStart(day)}
-            >
-              <span className="truncate">{active ? `Resume ${active.name}` : `Start ${day.name || 'workout'}`}</span>
-            </Button>
-            <Button variant="secondary" size="lg" className="shrink-0" onClick={onPickDay} aria-label="Pick a different day">
-              Other day
-            </Button>
-          </div>
         </>
       )}
     </Card>
