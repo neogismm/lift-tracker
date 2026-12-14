@@ -2,26 +2,15 @@
 // Pure and local-time (Mon–Sun weeks). Unlike the Progress tab, an in-progress workout counts too
 // (done sets only), so suggestions update live while logging.
 import { isWorkingSet } from '../history'
-import type { Exercise, Muscle, Workout, WorkoutExercise } from '../types'
-import { MUSCLE_GROUPS, muscleGroupKey, type MuscleGroupKey } from './progress'
+import type { Exercise, Workout, WorkoutExercise } from '../types'
+import {
+  DEFAULT_WEEKLY_SET_TARGET,
+  MUSCLE_GROUPS,
+  TRACKED_GROUPS,
+  groupWeights,
+  type MuscleGroupKey,
+} from './progress'
 import { addWeeks, startOfWeek } from './weeks'
-
-/** Default weekly working-set target per tracked muscle group (low end of the 10–20 range). */
-export const DEFAULT_WEEKLY_SET_TARGET = 10
-
-/** Groups the coverage view tracks. Forearms, lower back, hips and neck get indirect work. */
-export const TRACKED_GROUPS: readonly MuscleGroupKey[] = [
-  'chest',
-  'back',
-  'shoulders',
-  'biceps',
-  'triceps',
-  'core',
-  'quads',
-  'hamstrings',
-  'glutes',
-  'calves',
-]
 
 export type CoverageStatus = 'untouched' | 'low' | 'done'
 
@@ -40,18 +29,6 @@ export interface GroupCoverage {
 
 function doneWorkingSets(entry: WorkoutExercise): number {
   return entry.sets.filter((s) => s.done && isWorkingSet(s)).length
-}
-
-/** Group → amount per working set (1 primary, ½ secondary; primary wins on overlap). */
-export function groupWeights(exercise: Exercise): Map<MuscleGroupKey, number> {
-  const out = new Map<MuscleGroupKey, number>()
-  const add = (muscle: Muscle, w: number) => {
-    const key = muscleGroupKey(muscle)
-    if (key) out.set(key, Math.max(out.get(key) ?? 0, w))
-  }
-  for (const m of exercise.secondaryMuscles) add(m, 0.5)
-  for (const m of exercise.primaryMuscles) add(m, 1)
-  return out
 }
 
 /**

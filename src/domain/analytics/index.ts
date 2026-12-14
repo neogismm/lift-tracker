@@ -9,10 +9,14 @@ import { trendPoints } from './trend'
 export { detectAllPRs, PR_KIND_ORDER } from './records'
 export { workoutSummary, type WorkoutSummary } from './summary'
 export {
+  DEFAULT_WEEKLY_SET_TARGET,
   MUSCLE_GROUPS,
   PROGRESS_RANGES,
+  TRACKED_GROUPS,
+  groupWeights,
   muscleGroupKey,
   muscleGroupSets,
+  muscleGroupWeekStats,
   prExerciseCount,
   rangeWeekStarts,
   rangeWeeks,
@@ -24,6 +28,8 @@ export {
   type MuscleGroup,
   type MuscleGroupKey,
   type MuscleGroupStats,
+  type MuscleGroupWeekStats,
+  type MuscleSets,
   type ProgressRange,
   type RecentPR,
   type TopLift,
@@ -92,9 +98,6 @@ export function exerciseRecords(workouts: Workout[], exercise: Exercise): Person
 }
 
 export {
-  DEFAULT_WEEKLY_SET_TARGET,
-  TRACKED_GROUPS,
-  groupWeights,
   regularsNotDoneThisWeek,
   usualExercises,
   weeklyCoverage,

@@ -6,6 +6,7 @@ import {
   PROGRESS_RANGES,
   muscleGroupKey,
   muscleGroupSets,
+  muscleGroupWeekStats,
   prExerciseCount,
   rangeWeeks,
   rangeWeekStarts,
@@ -14,6 +15,7 @@ import {
   weeklyVolume,
   weeklyWorkoutCounts,
   workoutsInRange,
+  type MuscleGroupStats,
   type PersonalRecord,
 } from './index'
 import { recentWeekStarts, startOfWeek } from './weeks'
@@ -129,7 +131,7 @@ describe('workoutsInRange + weeklyWorkoutCounts', () => {
 })
 
 describe('muscleGroupSets', () => {
-  it('counts primary as one set and secondary as half, per muscle group', () => {
+  it('counts each group once per set: primary 1, secondary ½, overlapping muscles not stacked', () => {
     const workout = wo('w', NOW, [
       [
         BENCH,
@@ -146,21 +148,22 @@ describe('muscleGroupSets', () => {
       [ROW, [set(), set()]], // lats + middle back are the same "Back" group
       [PULL, [set()]],
     ])
-    const stats = muscleGroupSets([workout, wo('old', local(2025, 9, 1), [[BENCH, [set()]]])], byId, '4W', NOW)
-    const get = (key: string) => stats.find((s) => s.key === key)!
+    const data = muscleGroupSets([workout, wo('old', local(2025, 9, 1), [[BENCH, [set()]]])], byId, '4W', NOW)
+    const get = (key: string) => data.groups.find((s) => s.key === key)!
+    expect(data.groups.map((g) => g.key)).toEqual(MUSCLE_GROUPS.map((g) => g.key))
     expect(get('chest').thisWeek).toBe(4) // 4 working + failure sets
     expect(get('shoulders').thisWeek).toBe(2)
     expect(get('triceps').thisWeek).toBe(2)
-    expect(get('back').thisWeek).toBe(4) // rows: 2 primary + 2×0.5 middle back; pull-ups: 1 lat
+    expect(get('back').thisWeek).toBe(3) // rows 2 + pull-ups 1: one Back set per set, not 1.5
     expect(get('biceps').thisWeek).toBe(0.5)
     expect(get('quads').thisWeek).toBe(0)
   })
 
   it('does not double-count a muscle listed as primary and secondary', () => {
     const weird = ex('weird', 'weight_reps', ['chest'], ['chest', 'triceps'])
-    const stats = muscleGroupSets([wo('w', NOW, [[weird, [set()]]])], new Map([[weird.id, weird]]), '4W', NOW)
-    expect(stats.find((s) => s.key === 'chest')!.thisWeek).toBe(1)
-    expect(stats.find((s) => s.key === 'triceps')!.thisWeek).toBe(0.5)
+    const data = muscleGroupSets([wo('w', NOW, [[weird, [set()]]])], new Map([[weird.id, weird]]), '4W', NOW)
+    expect(data.groups.find((s) => s.key === 'chest')!.thisWeek).toBe(1)
+    expect(data.groups.find((s) => s.key === 'triceps')!.thisWeek).toBe(0.5)
   })
 
   it('averages over the full weeks before the current one', () => {
@@ -169,22 +172,112 @@ describe('muscleGroupSets', () => {
       wo('w2', new Date(2025, 11, 23, 18).getTime(), [[BENCH, [set()]]]),
       wo('w3', NOW, [[BENCH, [set(), set(), set()]]]),
     ]
-    const chest = muscleGroupSets(workouts, byId, '4W', NOW).find((s) => s.key === 'chest')!
+    const data = muscleGroupSets(workouts, byId, '4W', NOW)
+    const chest = data.groups.find((s) => s.key === 'chest')!
+    expect(data.weeksAveraged).toBe(3)
     expect(chest.weeks).toEqual([2, 1, 0, 3])
     expect(chest.avgPerWeek).toBeCloseTo(1) // (2 + 1 + 0) / 3
     expect(chest.thisWeek).toBe(3)
   })
 
+  it('starts the window at the week of the first finished workout', () => {
+    const workouts = [
+      wo('first', new Date(2026, 0, 1, 18).getTime(), [[BENCH, [set(), set(), set(), set()]]]), // week of 29 Dec
+      wo('current', NOW, [[BENCH, [set(), set()]]]),
+    ]
+    const data = muscleGroupSets(workouts, byId, '4W', NOW)
+    expect(data.weekStarts).toEqual([new Date(2025, 11, 29).getTime(), new Date(2026, 0, 5).getTime()])
+    expect(data.weeksAveraged).toBe(1)
+    const chest = data.groups.find((s) => s.key === 'chest')!
+    expect(chest.weeks).toEqual([4, 2])
+    expect(chest.avgPerWeek).toBe(4) // the four empty weeks before the user started don't count
+    expect(chest.thisWeek).toBe(2)
+  })
+
+  it('uses the whole range when the first workout predates it', () => {
+    const workouts = [
+      wo('old', local(2025, 9, 1), [[BENCH, [set()]]]),
+      wo('w1', new Date(2025, 11, 16, 18).getTime(), [[BENCH, [set()]]]),
+    ]
+    const data = muscleGroupSets(workouts, byId, '4W', NOW)
+    expect(data.weekStarts).toHaveLength(4)
+    expect(data.weeksAveraged).toBe(3)
+    expect(data.weekStarts[0]).toBe(new Date(2025, 11, 15).getTime())
+  })
+
+  it('counts missed weeks after the start as zero', () => {
+    const workouts = [
+      wo('w1', new Date(2025, 11, 16, 18).getTime(), [[BENCH, [set(), set()]]]),
+      wo('current', NOW, [[BENCH, [set()]]]),
+    ]
+    const chest = muscleGroupSets(workouts, byId, '4W', NOW).groups.find((s) => s.key === 'chest')!
+    expect(chest.weeks).toEqual([2, 0, 0, 1])
+    expect(chest.avgPerWeek).toBeCloseTo(2 / 3)
+  })
+
+  it('has no full week when the first workout is this week', () => {
+    const data = muscleGroupSets([wo('w', NOW, [[BENCH, [set(), set(), set()]]])], byId, '4W', NOW)
+    expect(data.weekStarts).toEqual([new Date(2026, 0, 5).getTime()])
+    expect(data.weeksAveraged).toBe(0)
+    const chest = data.groups.find((s) => s.key === 'chest')!
+    expect(chest.weeks).toEqual([3])
+    expect(chest.avgPerWeek).toBe(0)
+    expect(chest.thisWeek).toBe(3)
+  })
+
+  it('aligns weekStarts with the range and every group series', () => {
+    const workouts = [wo('old', local(2024, 9, 1), [[BENCH, [set()]]]), wo('w', NOW, [[BENCH, [set()]]])]
+    const data = muscleGroupSets(workouts, byId, '1Y', NOW)
+    expect(data.weekStarts).toHaveLength(52)
+    expect(data.weekStarts.at(-1)).toBe(startOfWeek(NOW))
+    expect(data.weeksAveraged).toBe(51)
+    for (const group of data.groups) expect(group.weeks).toHaveLength(data.weekStarts.length)
+  })
+
   it('ignores exercises missing from the library', () => {
     const ghost = ex('ghost', 'weight_reps', ['chest'])
-    const stats = muscleGroupSets([wo('w', NOW, [[ghost, [set()]]])], byId, '4W', NOW)
-    expect(stats.every((s) => s.thisWeek === 0)).toBe(true)
+    const data = muscleGroupSets([wo('w', NOW, [[ghost, [set()]]])], byId, '4W', NOW)
+    expect(data.groups.every((s) => s.thisWeek === 0)).toBe(true)
   })
 
   it('maps every muscle to exactly one readable group', () => {
     expect(new Set(MUSCLE_GROUPS.map((g) => g.key)).size).toBe(MUSCLE_GROUPS.length)
     for (const muscle of MUSCLES) expect(muscleGroupKey(muscle), muscle).toBeDefined()
     expect(MUSCLE_GROUPS.flatMap((g) => g.muscles).sort()).toEqual([...MUSCLES].sort())
+  })
+})
+
+describe('muscleGroupWeekStats', () => {
+  const group = (weeks: number[], thisWeek = weeks.at(-1) ?? 0): MuscleGroupStats => ({
+    key: 'chest',
+    label: 'Chest',
+    avgPerWeek: 0,
+    thisWeek,
+    weeks,
+  })
+
+  it('summarises full weeks only, keeping this week separate', () => {
+    expect(muscleGroupWeekStats(group([8, 10, 0, 12, 9, 15]))).toEqual({
+      trainedWeeks: 4, // 8, 10, 12, 9; the 0 is missed and 15 is the current week
+      weeks: 5,
+      weeksAtTarget: 2, // 10, 12
+      bestWeek: 12,
+      thisWeek: 15,
+    })
+  })
+
+  it('handles a group with no full week yet', () => {
+    expect(muscleGroupWeekStats(group([4]))).toEqual({
+      trainedWeeks: 0,
+      weeks: 0,
+      weeksAtTarget: 0,
+      bestWeek: 0,
+      thisWeek: 4,
+    })
+  })
+
+  it('honours a custom target', () => {
+    expect(muscleGroupWeekStats(group([8, 10, 12, 15]), 12).weeksAtTarget).toBe(1) // only the 12
   })
 })
 
