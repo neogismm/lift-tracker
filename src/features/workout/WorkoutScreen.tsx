@@ -48,7 +48,8 @@ import {
   resolveRow,
   swapExercise,
   targetLine,
-  toLocalInputValue,
+  toLocalDateValue,
+  toLocalTimeValue,
   withNotes,
   workoutProgress,
   workoutVolumeKg,
@@ -711,9 +712,24 @@ export function WorkoutScreen({ id }: { id: string }) {
       {renameSheet}
 
       {!live && (
-        <Sheet open={timesOpen} onClose={() => setTimesOpen(false)} title="Date & duration">
+        <Sheet
+          open={timesOpen}
+          onClose={() => {
+            draft.flush()
+            setTimesOpen(false)
+          }}
+          title="Date & duration"
+        >
           <div className="p-4">
-            <EditTimes workout={workout} update={draft.update} flush={draft.flush} />
+            <EditTimes
+              workout={workout}
+              update={draft.update}
+              flush={draft.flush}
+              onDone={() => {
+                draft.flush()
+                setTimesOpen(false)
+              }}
+            />
           </div>
         </Sheet>
       )}
@@ -755,42 +771,115 @@ function EditTimes({
   workout,
   update,
   flush,
+  onDone,
 }: {
   workout: Workout
   update: WorkoutApi['update']
   flush: () => void
+  onDone: () => void
 }) {
-  const durationMin = Math.round(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)
+  const dateValue = toLocalDateValue(workout.startedAt)
+  const timeValue = toLocalTimeValue(workout.startedAt)
+  const durationMin = Math.max(0, Math.round(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000))
+  const endLabel = new Date(workout.startedAt + durationMin * 60_000).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+  const setStarted = (date: string, time: string) => {
+    const ms = fromLocalInputValue(`${date}T${time}`)
+    if (ms == null) return
+    update(
+      (w) => ({ ...w, startedAt: ms, endedAt: ms + Math.max(0, (w.endedAt ?? w.startedAt) - w.startedAt) }),
+      { immediate: true },
+    )
+  }
+  const setMinutes = (minutes: number) => {
+    update((w) => ({ ...w, endedAt: w.startedAt + Math.max(0, minutes) * 60_000 }), { immediate: true })
+  }
+
+  const fieldClass =
+    'date-time-input block h-11 w-full max-w-full min-w-0 overflow-hidden rounded-lg border border-border bg-surface-2 px-3 text-left text-base text-text focus:border-accent focus:outline-none'
+  const stepClass =
+    'flex h-11 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-lg leading-none text-text active:bg-border disabled:opacity-40'
+
   return (
-    <div className="flex gap-2">
-      <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
-        Started
-        <input
-          type="datetime-local"
-          className="h-10 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 text-text focus:border-accent focus:outline-none"
-          value={toLocalInputValue(workout.startedAt)}
-          onChange={(e) => {
-            const ms = fromLocalInputValue(e.target.value)
-            if (ms == null) return
-            update((w) => ({ ...w, startedAt: ms, endedAt: ms + ((w.endedAt ?? w.startedAt) - w.startedAt) }), { immediate: true })
-          }}
-        />
-      </label>
-      <label className="flex w-16 shrink-0 flex-col gap-1 text-xs text-muted">
-        Minutes
-        <ValueField
-          inputMode="numeric"
-          enterKeyHint="done"
-          value={durationMin}
-          format={String}
-          parse={parseInteger}
-          onValueChange={(v) => {
-            if (v == null) return
-            update((w) => ({ ...w, endedAt: w.startedAt + v * 60_000 }))
-          }}
-          onCommit={flush}
-        />
-      </label>
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Started</h3>
+        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
+          <label className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-xs text-muted">Date</span>
+            <input
+              type="date"
+              className={fieldClass}
+              value={dateValue}
+              onChange={(e) => {
+                if (e.target.value) setStarted(e.target.value, timeValue)
+              }}
+            />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-xs text-muted">Time</span>
+            <input
+              type="time"
+              className={fieldClass}
+              value={timeValue}
+              onChange={(e) => {
+                if (e.target.value) setStarted(dateValue, e.target.value)
+              }}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Duration</h3>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="5 minutes shorter"
+            className={stepClass}
+            disabled={durationMin <= 0}
+            onClick={() => setMinutes(durationMin - 5)}
+          >
+            −
+          </button>
+          <div className="relative min-w-0 flex-1">
+            <ValueField
+              aria-label="Duration in minutes"
+              inputMode="numeric"
+              enterKeyHint="done"
+              className="h-11 text-base"
+              value={durationMin}
+              format={String}
+              parse={parseInteger}
+              onValueChange={(v) => {
+                if (v == null) return
+                update((w) => ({ ...w, endedAt: w.startedAt + v * 60_000 }))
+              }}
+              onCommit={flush}
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted"
+            >
+              min
+            </span>
+          </div>
+          <button type="button" aria-label="5 minutes longer" className={stepClass} onClick={() => setMinutes(durationMin + 5)}>
+            +
+          </button>
+        </div>
+        <p className="text-xs text-muted">
+          Ends at <span className="font-medium text-text tabular-nums">{endLabel}</span> ·{' '}
+          <span className="font-medium text-text tabular-nums">{formatMinutes(durationMin)}</span>
+        </p>
+      </section>
+
+      <Button variant="primary" size="lg" className="w-full" onClick={onDone}>
+        Done
+      </Button>
     </div>
   )
 }

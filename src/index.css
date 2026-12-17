@@ -212,6 +212,20 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 20%, transparent);
   }
 
+  /* iOS gives native date/time fields an intrinsic minimum width, content-box sizing and a centred
+     value; appearance: none restores the box above, and the value pseudo-element needs its own reset. */
+  .date-time-input {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    line-height: 1.25;
+  }
+  .date-time-input::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: left;
+    min-height: 1.25em;
+  }
+
   /* Thin, quiet scrollbars on desktop; feature code hides them with [scrollbar-width:none]. */
   * {
     scrollbar-width: thin;

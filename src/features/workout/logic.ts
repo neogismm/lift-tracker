@@ -606,6 +606,16 @@ export function toLocalInputValue(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** ms → value for <input type="date"> in local time. */
+export function toLocalDateValue(ms: number): string {
+  return toLocalInputValue(ms).slice(0, 10)
+}
+
+/** ms → value for <input type="time"> in local time. */
+export function toLocalTimeValue(ms: number): string {
+  return toLocalInputValue(ms).slice(11, 16)
+}
+
 export function fromLocalInputValue(value: string): number | null {
   if (!value) return null
   const ms = new Date(value).getTime()

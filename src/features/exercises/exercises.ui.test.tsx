@@ -67,6 +67,11 @@ describe('ExercisePicker', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('does not focus search on open so suggestions and recent stay visible', () => {
+    render(<ExercisePicker open onClose={() => {}} onSelect={() => {}} />)
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Search exercises'))
+  })
+
   it('dismisses the keyboard when the search key is pressed', async () => {
     render(<ExercisePicker open onClose={() => {}} onSelect={() => {}} />)
     const input = screen.getByLabelText('Search exercises') as HTMLInputElement
