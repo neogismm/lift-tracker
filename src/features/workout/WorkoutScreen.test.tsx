@@ -402,4 +402,104 @@ describe('Workout logger', () => {
     expect(screen.queryByText('Still to hit this week')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
   })
+
+  it('suggests exercises inline from earlier workouts and adds one in a tap', async () => {
+    const w: Workout = {
+      id: 'live-suggest-inline',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [{ id: 'e1', exerciseId: BENCH, sets: [{ id: 's1', type: 'working', done: false }] }],
+    }
+    await replaceWorkouts([historyWithRowAndBench(), w])
+    await open(w.id)
+
+    const suggested = within(screen.getByRole('region', { name: 'Suggested exercises' }))
+    expect(suggested.getByRole('heading', { name: 'Suggested next' })).toBeTruthy()
+    const rowButton = suggested.getByRole('button', { name: /Bent Over Row/ })
+    expect(within(rowButton).getByText('With Bench Press')).toBeTruthy()
+    fireEvent.click(rowButton)
+
+    expect(saved(w.id).exercises.map((e) => e.exerciseId)).toEqual([BENCH, ROW])
+    expect(screen.getByText('Bent Over Row (Barbell) added')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Suggested exercises' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(saved(w.id).exercises.map((e) => e.exerciseId)).toEqual([BENCH])
+  })
+
+  it('inserts a suggested next exercise right after the exercise being done', async () => {
+    const w: Workout = {
+      id: 'live-insert-after',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [
+        { id: 'e1', exerciseId: BENCH, sets: [{ id: 's1', type: 'working', done: false }] },
+        { id: 'e2', exerciseId: 'lib:Barbell_Squat', sets: [{ id: 's2', type: 'working', done: false }] },
+      ],
+    }
+    await replaceWorkouts([historyWithRowAndBench(), w])
+    await open(w.id)
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Suggested exercises' })).getByRole('button', { name: /Bent Over Row/ }),
+    )
+    expect(saved(w.id).exercises.map((e) => e.exerciseId)).toEqual([BENCH, ROW, 'lib:Barbell_Squat'])
+  })
+
+  it('shows suggested exercises at the top of the add-exercise sheet and hides them while searching', async () => {
+    const w: Workout = {
+      id: 'live-suggest-picker',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [{ id: 'e1', exerciseId: BENCH, sets: [{ id: 's1', type: 'working', done: false }] }],
+    }
+    await replaceWorkouts([historyWithRowAndBench(), w])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add exercise' }))
+    const dialog = screen.getByRole('dialog')
+    const suggested = within(dialog).getByRole('region', { name: 'Suggested' })
+    expect(within(suggested).getByRole('heading', { name: 'Suggested for this workout' })).toBeTruthy()
+    expect(within(suggested).getByText('Based on your history and this workout')).toBeTruthy()
+    const rowButton = within(suggested).getByRole('button', { name: /Bent Over Row/ })
+    expect(within(rowButton).getByText('With Bench Press')).toBeTruthy()
+    expect(within(rowButton).queryByText('+')).toBeNull() // rows behave like Recent: the whole row adds
+    // Recent doesn't repeat picks already shown in Suggested.
+    expect(within(dialog).getByRole('region', { name: 'Recent' })).toBeTruthy()
+    expect(within(within(dialog).getByRole('region', { name: 'Recent' })).queryByText('Bent Over Row (Barbell)')).toBeNull()
+
+    searchIn(dialog, 'row')
+    await act(async () => {})
+    expect(within(dialog).queryByRole('region', { name: 'Suggested' })).toBeNull()
+  })
+
+  it('suggests swaps based on the exercise being replaced', async () => {
+    const w: Workout = {
+      id: 'live-suggest-swap',
+      name: 'Workout',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      exercises: [{ id: 'e1', exerciseId: BENCH, sets: [{ id: 's1', type: 'working', done: false }] }],
+    }
+    await replaceWorkouts([historyWithRowAndBench(), w])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bench Press (Barbell) options' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Swap exercise' }))
+    const dialog = screen.getByRole('dialog')
+    const suggested = within(dialog).getByRole('region', { name: 'Suggested' })
+    expect(within(suggested).getByRole('heading', { name: 'Suggested swaps' })).toBeTruthy()
+    expect(within(suggested).getByText('Based on the exercise you’re replacing')).toBeTruthy()
+    expect(within(suggested).queryByRole('button', { name: /Bent Over Row/ })).toBeNull()
+    const rowButton = within(suggested).getByRole('button', { name: /Bench Press \(Dumbbell\)/ })
+    fireEvent.click(rowButton)
+
+    expect(saved(w.id).exercises.map((e) => e.exerciseId)).toEqual(['lib:Dumbbell_Bench_Press'])
+  })
 })
+
+function searchIn(dialog: HTMLElement, value: string) {
+  fireEvent.change(within(dialog).getByLabelText('Search exercises'), { target: { value } })
+}

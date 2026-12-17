@@ -10,6 +10,13 @@ import {
   type MuscleGroupKey,
   type PersonalRecord,
 } from '../../domain/analytics'
+import {
+  buildSuggestionHistory,
+  suggestExercises,
+  type ExerciseSuggestion,
+  type SuggestExercisesInput,
+  type SuggestionHistory,
+} from '../../domain/exerciseSuggestions'
 import { getExerciseSessions } from '../../domain/history'
 import { suggestNext, type SuggestInput, type Suggestion } from '../../domain/progression'
 import type { Exercise, SetType, Workout } from '../../domain/types'
@@ -52,6 +59,7 @@ import { restSecondsFor, startsRest } from './rest'
 import { RestDock } from './RestDock'
 import { StatTile } from './StatTile'
 import { GroupSuggestSheet, StillToHit } from './StillToHit'
+import { SuggestedNext } from './SuggestedExercises'
 import { WorkoutSummary } from './Summary'
 import { UndoToast } from './UndoToast'
 import { useExerciseDrag } from './useExerciseDrag'
@@ -76,6 +84,16 @@ function safeSuggest(input: SuggestInput): Suggestion | null {
   }
 }
 
+// Exercise suggestions are a nicety too: never let them take the logger down.
+function safeExerciseSuggestions(input: SuggestExercisesInput): ExerciseSuggestion[] {
+  try {
+    return suggestExercises(input)
+  } catch (err) {
+    console.error('suggestExercises failed', err)
+    return []
+  }
+}
+
 // Name suggestions are a nicety: never let them break finishing or renaming.
 function safeNaming(workout: Workout, byId: Map<string, Exercise>, past: readonly Workout[]): { names: string[]; shares: MuscleShare[] } {
   try {
@@ -93,6 +111,18 @@ function safeDetectPRs(...args: Parameters<typeof detectPRs>): PersonalRecord[] 
     console.error('detectPRs failed', err)
     return []
   }
+}
+
+// Live draft saves replace the workouts array but not finished history; reuse the finished-workout
+// index until a finished workout actually changes.
+let suggestionHistoryCache: { key: string; history: SuggestionHistory } | null = null
+function suggestionHistoryFor(workouts: readonly Workout[]): SuggestionHistory {
+  const finished = workouts.filter((w) => w.endedAt != null)
+  const key = finished.map((w) => `${w.id}:${w.updatedAt}`).join('|')
+  if (suggestionHistoryCache?.key !== key) {
+    suggestionHistoryCache = { key, history: buildSuggestionHistory(finished) }
+  }
+  return suggestionHistoryCache.history
 }
 
 type PickerState = { mode: 'add'; filter?: Partial<ExerciseFilter> } | { mode: 'swap'; entryId: string } | null
@@ -136,6 +166,55 @@ export function WorkoutScreen({ id }: { id: string }) {
 
   const live = workout != null && workout.endedAt == null
   useWakeLock(live && summary == null)
+
+  const suggestionHistory = useMemo(() => suggestionHistoryFor(workouts), [workouts])
+
+  // The exercise being done now (or, once everything is ticked, the last one), for "next"/"similar" picks.
+  const focusEntry = useMemo(() => {
+    if (!workout) return undefined
+    if (live) {
+      const ref = currentSet(workout)
+      const entry = ref ? workout.exercises.find((e) => e.id === ref.entryId) : undefined
+      if (entry) return entry
+    }
+    return workout.exercises[workout.exercises.length - 1]
+  }, [workout, live])
+  const focusExerciseId = focusEntry?.exerciseId
+
+  // Only compute when something can show suggestions: the live strip or an open picker.
+  const addSuggestionsActive =
+    picker?.mode === 'add' || (live && workout != null && workout.exercises.length > 0 && picker == null)
+  const addSuggestions = useMemo(
+    () =>
+      workout && addSuggestionsActive
+        ? safeExerciseSuggestions({
+            workout,
+            history: suggestionHistory,
+            exercisesById: byId,
+            focusExerciseId,
+            includeSimilar: picker?.mode === 'add',
+            limit: picker?.mode === 'add' ? 5 : 3,
+          })
+        : [],
+    [workout, addSuggestionsActive, picker?.mode, suggestionHistory, byId, focusExerciseId],
+  )
+  const pickerSuggestions = useMemo(() => {
+    if (!workout || !picker) return []
+    if (picker.mode === 'swap') {
+      const entry = workout.exercises.find((e) => e.id === picker.entryId)
+      if (!entry) return []
+      return safeExerciseSuggestions({
+        workout,
+        history: suggestionHistory,
+        exercisesById: byId,
+        focusExerciseId: entry.exerciseId,
+        purpose: 'swap',
+        swapEntryId: entry.id,
+        limit: 5,
+      })
+    }
+    return addSuggestions
+  }, [workout, picker, suggestionHistory, byId, addSuggestions])
 
   const exerciseFor = useCallback((exerciseId: string) => byId.get(exerciseId) ?? fallbackExercise(exerciseId), [byId])
   const kindOf = useCallback((exerciseId: string) => exerciseFor(exerciseId).kind, [exerciseFor])
@@ -363,10 +442,30 @@ export function WorkoutScreen({ id }: { id: string }) {
     undo.show(`${name} removed`, () => draft.update((w) => insertEntryAt(w, index, entry), { immediate: true }))
   }
 
-  /** The one "add exercise" path: picker, suggestion row and browse all land here. */
-  const addExercise = (exerciseId: string) => {
+  /**
+   * The one "add exercise" path: picker, suggestion row and browse all land here.
+   * `afterEntryId` inserts right after the current exercise (for "Usually after X" picks).
+   */
+  const addExercise = (exerciseId: string, afterEntryId?: string) => {
     const to = exerciseFor(exerciseId)
-    draft.update((w) => ({ ...w, exercises: [...w.exercises, newEntry(to, settings)] }), { immediate: true })
+    const entry = newEntry(to, settings)
+    draft.update(
+      (w) => {
+        if (!afterEntryId) return { ...w, exercises: [...w.exercises, entry] }
+        const i = w.exercises.findIndex((e) => e.id === afterEntryId)
+        return i < 0 ? { ...w, exercises: [...w.exercises, entry] } : insertEntryAt(w, i + 1, entry)
+      },
+      { immediate: true },
+    )
+    undo.show(`${to.name} added`, () => draft.update((w) => removeEntry(w, entry.id), { immediate: true }))
+  }
+
+  const swapTo = (entryId: string, exerciseId: string) => {
+    const to = exerciseFor(exerciseId)
+    draft.update(
+      (w) => mapEntry(w, entryId, (e) => swapExercise(e, kindOf(e.exerciseId), to)),
+      { immediate: true },
+    )
   }
 
   const notesEntry = notesFor && notesFor !== 'workout' ? workout.exercises.find((e) => e.id === notesFor) : undefined
@@ -521,6 +620,14 @@ export function WorkoutScreen({ id }: { id: string }) {
           />
         )}
 
+        {live && workout.exercises.length > 0 && (
+          <SuggestedNext
+            suggestions={addSuggestions.filter((s) => s.kind !== 'similar').slice(0, 3)}
+            exercisesById={byId}
+            onAdd={(exerciseId) => addExercise(exerciseId, focusEntry?.id)}
+          />
+        )}
+
         <Button size="lg" className="w-full" onClick={() => setPicker({ mode: 'add' })}>
           + Add exercise
         </Button>
@@ -530,18 +637,21 @@ export function WorkoutScreen({ id }: { id: string }) {
         open={picker != null}
         title={picker?.mode === 'swap' ? 'Swap exercise' : 'Add exercise'}
         initialFilter={picker?.mode === 'add' ? picker.filter : undefined}
+        suggestions={pickerSuggestions}
+        suggestionsTitle={picker?.mode === 'swap' ? 'Suggested swaps' : 'Suggested for this workout'}
+        suggestionsHint={
+          picker?.mode === 'swap'
+            ? 'Based on the exercise you’re replacing'
+            : 'Based on your history and this workout'
+        }
         onClose={() => setPicker(null)}
         onSelect={(exerciseId) => {
-          if (picker?.mode === 'swap') {
-            const entryId = picker.entryId
-            const to = exerciseFor(exerciseId)
-            draft.update(
-              (w) => mapEntry(w, entryId, (e) => swapExercise(e, kindOf(e.exerciseId), to)),
-              { immediate: true },
-            )
-          } else {
-            addExercise(exerciseId)
-          }
+          if (picker?.mode === 'swap') swapTo(picker.entryId, exerciseId)
+          else addExercise(exerciseId)
+        }}
+        onPickSuggestion={(exerciseId) => {
+          if (picker?.mode === 'swap') swapTo(picker.entryId, exerciseId)
+          else addExercise(exerciseId, focusEntry?.id)
         }}
       />
 
