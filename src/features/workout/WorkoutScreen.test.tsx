@@ -460,6 +460,7 @@ describe('Workout logger', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '+ Add exercise' }))
     const dialog = screen.getByRole('dialog')
+    expect(document.activeElement).not.toBe(within(dialog).getByLabelText('Search exercises'))
     const suggested = within(dialog).getByRole('region', { name: 'Suggested' })
     expect(within(suggested).getByRole('heading', { name: 'Suggested for this workout' })).toBeTruthy()
     expect(within(suggested).getByText('Based on your history and this workout')).toBeTruthy()
@@ -473,6 +474,52 @@ describe('Workout logger', () => {
     searchIn(dialog, 'row')
     await act(async () => {})
     expect(within(dialog).queryByRole('region', { name: 'Suggested' })).toBeNull()
+  })
+
+  it('edits the date, time and duration of a finished workout from the sheet', async () => {
+    const startedAt = new Date(2026, 11, 17, 19, 16).getTime()
+    const w: Workout = {
+      ...historyWithRowAndBench(),
+      id: 'finished-times',
+      startedAt,
+      endedAt: startedAt + 61 * 60_000,
+      updatedAt: startedAt,
+    }
+    await replaceWorkouts([w])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit date and duration' }))
+    const sheet = screen.getByRole('dialog')
+    const date = within(sheet).getByLabelText('Date') as HTMLInputElement
+    const time = within(sheet).getByLabelText('Time') as HTMLInputElement
+    const minutes = within(sheet).getByLabelText('Duration in minutes') as HTMLInputElement
+    expect(date.value).toBe('2026-12-17')
+    expect(time.value).toBe('19:16')
+    expect(minutes.value).toBe('61')
+    expect(within(sheet).getByText('1h 01m')).toBeTruthy()
+
+    // Changing the date or time keeps how long the workout lasted.
+    fireEvent.change(date, { target: { value: '2026-12-16' } })
+    expect(saved(w.id).startedAt).toBe(new Date(2026, 11, 16, 19, 16).getTime())
+    expect(saved(w.id).endedAt).toBe(new Date(2026, 11, 16, 20, 17).getTime())
+
+    fireEvent.change(time, { target: { value: '18:30' } })
+    expect(saved(w.id).startedAt).toBe(new Date(2026, 11, 16, 18, 30).getTime())
+    expect(saved(w.id).endedAt).toBe(new Date(2026, 11, 16, 19, 31).getTime())
+
+    fireEvent.click(within(sheet).getByRole('button', { name: '5 minutes longer' }))
+    expect(saved(w.id).endedAt).toBe(new Date(2026, 11, 16, 19, 36).getTime())
+    expect(within(sheet).getByText('1h 06m')).toBeTruthy()
+
+    const input = within(sheet).getByLabelText('Duration in minutes') as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '45' } })
+    fireEvent.blur(input)
+    expect(saved(w.id).endedAt).toBe(new Date(2026, 11, 16, 19, 15).getTime())
+    expect(within(sheet).getByText('45 min')).toBeTruthy()
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('suggests swaps based on the exercise being replaced', async () => {

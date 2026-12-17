@@ -13,14 +13,12 @@ function toggle<T>(list: T[], item: T): T[] {
 export function FilterBar({
   value,
   onChange,
-  autoFocus,
   defaultExpanded = false,
   stickySearch = false,
   searchRowRef,
 }: {
   value: ExerciseFilter
   onChange: (f: ExerciseFilter) => void
-  autoFocus?: boolean
   defaultExpanded?: boolean
   /** Pin the search row under a sticky PageHeader (top = header row + safe area). */
   stickySearch?: boolean
@@ -66,7 +64,6 @@ export function FilterBar({
           <TextInput
             type="search"
             enterKeyHint="search"
-            autoFocus={autoFocus}
             data-exercise-search
             aria-label="Search exercises"
             placeholder="Search exercises"

@@ -177,7 +177,7 @@ function PickerBody({
   return (
     <>
       <div ref={barRef} className="sticky top-0 z-10 border-b border-border/60 bg-surface px-4 py-3">
-        <FilterBar value={filter} onChange={setFilter} autoFocus />
+        <FilterBar value={filter} onChange={setFilter} />
       </div>
 
       {!active && suggested.length > 0 && (

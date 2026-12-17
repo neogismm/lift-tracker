@@ -39,7 +39,9 @@ import {
   summarizeWorkout,
   swapExercise,
   targetLine,
+  toLocalDateValue,
   toLocalInputValue,
+  toLocalTimeValue,
   uncompleteSet,
   withNotes,
   workoutProgress,
@@ -333,6 +335,8 @@ describe('formatting + parsing', () => {
   it('round-trips datetime-local values', () => {
     const ms = new Date(2026, 10, 3, 18, 5).getTime()
     expect(toLocalInputValue(ms)).toBe('2026-11-03T18:05')
+    expect(toLocalDateValue(ms)).toBe('2026-11-03')
+    expect(toLocalTimeValue(ms)).toBe('18:05')
     expect(fromLocalInputValue('2026-11-03T18:05')).toBe(ms)
     expect(fromLocalInputValue('')).toBeNull()
   })
