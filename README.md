@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/today.png"><img src="docs/screenshots/today.png" width="32%" alt="Today — weekly workouts and muscle coverage"></a>
-  <a href="docs/screenshots/workout.png"><img src="docs/screenshots/workout.png" width="32%" alt="Workout — bench press sets and rest timer"></a>
-  <a href="docs/screenshots/progress.png"><img src="docs/screenshots/progress.png" width="32%" alt="Progress — bodyweight trend and weekly streak"></a>
+  <a href="docs/screenshots/today.png"><img src="docs/screenshots/today.png" width="32%" alt="Today — start the next routine workout, weekly streak and muscle coverage"></a>
+  <a href="docs/screenshots/workout.png"><img src="docs/screenshots/workout.png" width="32%" alt="Workout — bench press suggestion, logged set and rest timer"></a>
+  <a href="docs/screenshots/progress.png"><img src="docs/screenshots/progress.png" width="32%" alt="Progress — weekly streak and weekly sets by muscle group"></a>
 </p>
