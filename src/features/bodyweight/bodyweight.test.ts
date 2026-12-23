@@ -155,11 +155,11 @@ describe('relativeDayLabel', () => {
 })
 
 describe('formatBodyweight', () => {
-  it('always shows one decimal, two only when they matter', () => {
+  it('always shows one decimal, two only for quarter steps', () => {
     expect(formatBodyweight(82, 'kg')).toBe('82.0')
     expect(formatBodyweight(80.6, 'kg')).toBe('80.6')
-    expect(formatBodyweight(80.55, 'kg')).toBe('80.55')
-    expect(formatBodyweight(80.6, 'lb')).toBe('177.69')
+    expect(formatBodyweight(80.25, 'kg')).toBe('80.25')
+    expect(formatBodyweight(80.6, 'lb')).toBe('177.7')
   })
 })
 

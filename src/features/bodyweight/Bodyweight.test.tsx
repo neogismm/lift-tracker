@@ -137,6 +137,39 @@ describe('Bodyweight screen', () => {
     expect(saved().map((e) => e.date)).toEqual([today])
   })
 
+  it('saves on Enter after a tap on Delete was followed by a correction', async () => {
+    await reset([entry(daysAgo(1), 80.6)])
+    await renderRoute(<Bodyweight />)
+    fireEvent.click(screen.getByRole('button', { name: /Yesterday.*80\.6/ }))
+
+    const dialog = within(screen.getByRole('dialog'))
+    dialog.getByRole('button', { name: 'Delete' }).focus()
+    press('Delete')
+    const minus = dialog.getByRole('button', { name: 'Decrease by 0.1' })
+    fireEvent.mouseDown(minus)
+    fireEvent.click(minus)
+
+    expect(dialog.queryByRole('button', { name: 'Confirm delete' })).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(weightOn(daysAgo(1))).toBe(80.5)
+  })
+
+  it('sends typed digits to the weight once a key is tapped after picking a day', async () => {
+    await reset([entry(daysAgo(1), 80.6)])
+    await renderRoute(<Bodyweight />)
+    fireEvent.click(screen.getByRole('button', { name: 'Log weight' }))
+
+    const date = screen.getByLabelText('Pick an earlier day')
+    date.focus()
+    fireEvent.change(date, { target: { value: daysAgo(5) } })
+    fireEvent.mouseDown(within(screen.getByRole('dialog')).getByRole('button', { name: '8' }))
+    press('8')
+    fireEvent.keyDown(document.activeElement!, { key: '1' })
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+    expect(weightOn(daysAgo(5))).toBe(81)
+  })
+
   it('sets a goal, shows what is left, and removes it', async () => {
     await reset([entry(today, 80), entry(daysAgo(7), 80.5), entry(daysAgo(14), 81)])
     await renderRoute(<Bodyweight />)
@@ -147,7 +180,7 @@ describe('Bodyweight screen', () => {
     expect(store.getSnapshot().settings.bodyweightGoalKg).toBe(78)
     expect(screen.getByText(/to go/).textContent).toContain('2 kg to go · ~4 weeks at this pace')
 
-    fireEvent.click(screen.getByRole('button', { name: /78\s*kg\s*Goal/ }))
+    fireEvent.click(screen.getByRole('button', { name: /78\.0\s*kg\s*Goal/ }))
     press('Remove goal')
     expect(store.getSnapshot().settings.bodyweightGoalKg).toBeUndefined()
   })

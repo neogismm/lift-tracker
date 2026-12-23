@@ -37,8 +37,27 @@ export function formatNumber(value: number, maxDecimals = 2): string {
   return String(round(value, maxDecimals))
 }
 
+/**
+ * Weight for reading. Pounds that were entered in kg come out as 165.35; anything but a multiple of ¼ lb
+ * is shown with one decimal. Use `displayWeight` for values that get edited or calculated with.
+ */
+export function readableWeight(kg: number, unit: Unit): number {
+  return roundForReading(kgToUnit(kg, unit), unit)
+}
+
+/** `readableWeight` for a value (not rounded yet) that is already in `unit`. */
+export function roundForReading(value: number, unit: Unit): number {
+  const v = round(value, 2)
+  return unit === 'kg' || Math.abs(v * 4 - Math.round(v * 4)) < 0.05 ? v : round(value, 1)
+}
+
 export function formatWeight(kg: number, unit: Unit): string {
-  return `${formatNumber(displayWeight(kg, unit))} ${unit}`
+  return `${formatNumber(readableWeight(kg, unit))} ${unit}`
+}
+
+/** 12345.6 -> "12,346" (the app is in English, so not the phone's separators next to "82.5"). */
+export function formatWhole(value: number): string {
+  return Math.round(value).toLocaleString('en-US')
 }
 
 /** Weight step for an exercise, in the user's current unit. */

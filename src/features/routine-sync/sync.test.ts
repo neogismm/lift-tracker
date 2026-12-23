@@ -9,6 +9,7 @@ import {
   diffRoutineDay,
   doneWorkingSetCount,
   findSyncTarget,
+  linkToRoutine,
   routineFromWorkout,
   type SyncChange,
 } from './sync'
@@ -315,5 +316,35 @@ describe('shrink-only changes', () => {
   it('offers everything once there is a real change', () => {
     expect(offeredChanges([remove, fewer, add])).toEqual([remove, fewer, add])
     expect(offeredChanges([more])).toEqual([more])
+  })
+})
+
+describe('linkToRoutine', () => {
+  const adHoc = makeWorkout(
+    [
+      entry('e1', 'lib:bench', [set()]),
+      entry('e2', 'lib:row', [set('warmup')], { routineExerciseId: 'stale' }),
+      entry('e3', 'lib:squat', [set(), set()]),
+    ],
+    { routineId: undefined, routineDayId: undefined },
+  )
+
+  it('makes the workout a session of the routine made from it', () => {
+    const routine = routineFromWorkout({ workout: adHoc, settings })!
+    const linked = linkToRoutine(adHoc, routine, [])
+    const day = routine.days[0]
+    expect(linked).toMatchObject({ routineId: routine.id, routineDayId: day.id })
+    // Only exercises with working sets became rows.
+    expect(linked.exercises.map((e) => e.routineExerciseId)).toEqual([day.exercises[0].id, undefined, day.exercises[1].id])
+    expect(diffRoutineDay(linked, day)).toEqual([])
+  })
+
+  it('leaves a workout with the routine it already has', () => {
+    const own = makeRoutine(makeDay([rx('rx1', 'lib:bench')]))
+    const workout = makeWorkout([entry('e1', 'lib:bench', [set()], { routineExerciseId: 'rx1' })])
+    const copy = routineFromWorkout({ workout, settings })!
+    expect(linkToRoutine(workout, copy, [own])).toBe(workout)
+    // Its routine was deleted: it can belong to the new one.
+    expect(linkToRoutine(workout, copy, []).routineId).toBe(copy.id)
   })
 })

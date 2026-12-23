@@ -275,3 +275,14 @@ describe('workoutSummary', () => {
     expect(workoutSummary(w, byId)).toEqual({ durationMs: 3600_000, sets: 4, volumeKg: 500, exercises: 3 })
   })
 })
+
+describe('the heaviest weight in Records', () => {
+  it('shows the most reps done with it, without a new PR', () => {
+    const first = wo('a', 1, [[BENCH, [set({ weightKg: 82.5, reps: 5 })]]])
+    const later = wo('b', 2, [[BENCH, [set({ weightKg: 82.5, reps: 7 })]]])
+    const fewer = wo('c', 3, [[BENCH, [set({ weightKg: 82.5, reps: 6 })]]])
+    const all = [first, later, fewer]
+    expect(pr(exerciseRecords(all, BENCH), 'weight')).toMatchObject({ value: 82.5, workoutId: 'b' })
+    expect(kinds(detectPRs(later, all, byId))).not.toContain('weight')
+  })
+})

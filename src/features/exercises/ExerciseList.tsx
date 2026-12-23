@@ -13,7 +13,7 @@ function letterOf(name: string): string {
 }
 
 export function CustomBadge() {
-  return <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">Custom</span>
+  return <span className="rounded bg-accent/15 px-1.5 py-0.5 text-xs font-medium text-accent">Custom</span>
 }
 
 function RowContent({ exercise }: { exercise: Exercise }) {
@@ -22,7 +22,7 @@ function RowContent({ exercise }: { exercise: Exercise }) {
       <ExerciseThumb exercise={exercise} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate">{exercise.name}</span>
+          <span className="line-clamp-2 leading-snug">{exercise.name}</span>
           {exercise.isCustom && <CustomBadge />}
         </div>
         <div className="truncate text-xs text-muted">{exerciseSubtitle(exercise)}</div>
@@ -98,7 +98,7 @@ export function ExerciseList({
             )}
             <li
               className="flex min-h-14 items-center border-b border-border/40"
-              // Fixed 64 px rows: skip off-screen layout/paint work while the long library scrolls.
+              // Skip off-screen layout/paint work while the long library scrolls (64 px: a one-line name).
               style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}
             >
               {linkTo ? (
@@ -130,7 +130,7 @@ export function ExerciseList({
         <li ref={sentinel} className="p-3">
           <button
             type="button"
-            className="h-10 w-full rounded-lg bg-surface-2 text-sm text-muted active:bg-border"
+            className="h-11 w-full rounded-lg bg-surface-2 text-sm text-muted active:bg-border"
             onClick={() => setLimit((l) => l + PAGE * 4)}
           >
             Show more ({exercises.length - limit})

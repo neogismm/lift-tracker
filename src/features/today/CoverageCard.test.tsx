@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Today's weekly coverage card: sorted muscle rows, untouched groups, group drill-down and regulars.
+// Today's weekly coverage card: muscle grid, group drill-down and usual exercises.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -89,7 +89,7 @@ describe('CoverageCard', () => {
     vi.useRealTimers()
   })
 
-  it('renders the least-covered groups first and folds completed groups into one line', async () => {
+  it('shows every group with its sets, least covered first', async () => {
     await load(history())
     const { container } = renderCard()
 
@@ -106,25 +106,23 @@ describe('CoverageCard', () => {
       'triceps',
       'chest',
       'biceps',
+      'back',
     ])
-    expect(keys).not.toContain('back')
-    expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Muscles this week' })).toBeTruthy()
     expect(screen.getByText('5 of 10 muscle groups hit')).toBeTruthy()
-    const doneLine = screen.getByRole('button', { name: /^Back/ })
-    expect(doneLine.textContent).toContain('1 done')
-    expect(doneLine.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: /^Back/ }).textContent).toBe('Back10/10')
   })
 
-  it('marks an untouched group as not hit and shows when it last got work', async () => {
+  it('shows when an untouched group last got work', async () => {
     await load(history())
     renderCard()
 
     const quads = screen.getByRole('button', { name: /^Quads/ })
-    expect(quads.textContent).toContain('Not yet')
+    expect(quads.textContent).toBe('Quads0/10')
 
     fireEvent.click(quads)
     expect(quads.getAttribute('aria-expanded')).toBe('true')
-    expect(quads.textContent).toContain('last 8 days ago')
+    expect(screen.getByText('Quads · last trained 8 days ago')).toBeTruthy()
   })
 
   it('expands a group to the usual exercises that hit it', async () => {
@@ -140,24 +138,25 @@ describe('CoverageCard', () => {
     const link = screen.getByRole('link', { name: /Bench Press/ })
     expect(link.getAttribute('href')).toBe('/exercises/custom%3Abench')
     expect(within(link).getByText('This week')).toBeTruthy()
-    expect(screen.getByText('Last trained 2 days ago')).toBeTruthy()
+    expect(screen.getByText('Chest · last trained 2 days ago')).toBeTruthy()
   })
 
-  it('lists regulars not done this week', async () => {
+  it('lists usual exercises not done this week', async () => {
     await load(history())
     renderCard()
 
-    expect(screen.getByText('Regulars not done this week')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Back Squat/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '1 of your usual exercises not done yet' }))
     const link = screen.getByRole('link', { name: /Back Squat/ })
     expect(link.getAttribute('href')).toBe('/exercises/custom%3Asquat')
     expect(within(link).getByText('8 days ago')).toBeTruthy()
   })
 
-  it('hides the regulars section when nothing qualifies', async () => {
+  it('hides the usual exercises when nothing qualifies', async () => {
     await load([workout(at(2026, 0, 5), [['custom:bench', sets(4)]])])
     renderCard()
 
-    expect(screen.queryByText('Regulars not done this week')).toBeNull()
+    expect(screen.queryByText(/usual exercises not done yet/)).toBeNull()
   })
 
   it('shows a short empty state with no history', async () => {

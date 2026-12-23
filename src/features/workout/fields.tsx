@@ -32,7 +32,7 @@ export function ValueField({ value, onValueChange, format, parse, onCommit, onEn
       ref={inputRef}
       type="text"
       autoComplete="off"
-      className={`min-h-10 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-1 text-center tabular-nums text-text placeholder:text-muted/60 focus:border-accent focus:outline-none disabled:border-transparent disabled:bg-transparent disabled:opacity-100 ${className}`}
+      className={`min-h-11 w-full min-w-0 rounded-lg border border-field bg-surface-2 px-1 text-center tabular-nums text-text placeholder:text-muted/60 focus:border-accent focus:outline-none disabled:border-transparent disabled:bg-transparent disabled:opacity-100 ${className}`}
       value={text ?? (value == null ? '' : format(value))}
       onFocus={(e) => {
         setText(value == null ? '' : format(value))

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Button, Card } from '../../components/ui'
-import type { PersonalRecord } from '../../domain/analytics'
+import { prExerciseCount, type PersonalRecord } from '../../domain/analytics'
 import type { Exercise, Unit, Workout } from '../../domain/types'
-import { displayWeight, formatDuration } from '../../domain/units'
+import { displayWeight, formatDuration, formatWhole } from '../../domain/units'
 import { isAutoName, type MuscleShare } from '../../domain/workoutName'
 import { formatSets } from '../exercise-detail/formatSets'
 import { RoutineSyncCard } from '../routine-sync/RoutineSyncCard'
@@ -19,6 +19,7 @@ export function WorkoutSummary({
   unit,
   exercisesById,
   naming,
+  onUpdateWorkout,
   onDone,
 }: {
   workout: Workout
@@ -27,15 +28,18 @@ export function WorkoutSummary({
   exercisesById: Map<string, Exercise>
   /** Name suggestions; the card shows only while the workout had an automatic name at finish. */
   naming?: { names: string[]; shares: MuscleShare[]; onPick: (name: string) => void; onCustom: () => void }
+  onUpdateWorkout: (fn: (w: Workout) => Workout) => void
   onDone: () => void
 }) {
   const s = summarizeWorkout(workout, exercisesById)
   // Decided once, so the card stays put (showing the picked chip) after a rename.
   const [showNaming] = useState(() => isAutoName(workout.name) && (naming?.names.length ?? 0) > 0)
+  // The same count as History: exercises with a record, volume on its own doesn't count.
+  const prCount = prExerciseCount(prs)
   const name = (id: string) => exercisesById.get(id)?.name ?? 'Unknown exercise'
 
   return (
-    <main className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-2xl flex-col gap-4 px-4 py-6">
+    <main className="pt-safe mx-auto flex min-h-dvh max-w-2xl flex-col gap-4 px-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
       <div className="flex animate-rise flex-col items-center gap-2 pt-4 text-center">
         <div className="flex h-14 w-14 animate-pop items-center justify-center rounded-full bg-accent text-accent-ink">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -48,10 +52,10 @@ export function WorkoutSummary({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="stat-grid">
         <Stat label="Duration" value={formatDuration(s.durationMs / 1000)} delay={1} />
         <Stat label="Sets" value={String(s.sets)} delay={2} />
-        <Stat label={`Volume (${unit})`} value={Math.round(displayWeight(s.volumeKg, unit)).toLocaleString()} delay={3} />
+        <Stat label={`Volume (${unit})`} value={formatWhole(displayWeight(s.volumeKg, unit))} delay={3} />
       </div>
 
       {showNaming && naming && (
@@ -71,7 +75,7 @@ export function WorkoutSummary({
           <Card className="ring-1 ring-warning/30">
             <div className="mb-2 flex items-center gap-1.5 font-semibold text-warning">
               <TrophyIcon />
-              <span>{prs.length === 1 ? 'New personal record' : `${prs.length} new personal records`}</span>
+              <span>{prCount === 0 ? 'Most volume yet' : prCount === 1 ? 'New personal record' : `${prCount} new personal records`}</span>
             </div>
             <ul className="flex flex-col gap-2.5">
               {groupPRsByExercise(prs).map((group) => (
@@ -118,7 +122,7 @@ export function WorkoutSummary({
         </div>
       )}
 
-      <RoutineSyncCard workout={workout} />
+      <RoutineSyncCard workout={workout} onUpdateWorkout={onUpdateWorkout} />
 
       <div className="mt-auto flex flex-col gap-2 pt-2">
         <ShareWorkoutButton workout={workout} prs={prs} />
@@ -133,7 +137,7 @@ export function WorkoutSummary({
 function Stat({ label, value, delay }: { label: string; value: string; delay: number }) {
   return (
     <div className="animate-rise rounded-xl border border-border/60 bg-surface px-2 py-3 text-center" style={riseDelay(delay)}>
-      <div className="truncate text-lg font-semibold tabular-nums">{value}</div>
+      <div className="text-lg font-semibold tabular-nums">{value}</div>
       <div className="text-xs text-muted">{label}</div>
     </div>
   )

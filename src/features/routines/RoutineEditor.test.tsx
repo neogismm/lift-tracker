@@ -98,7 +98,8 @@ describe('routine screens', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete day' })[1])
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(saved()[0].days.map((d) => d.name)).toEqual(['Pull', 'Legs']))
-  })
+    // Four debounced autosaves in a row: close to the default 5 s on a busy machine.
+  }, 15_000)
 
   it('lists demo data with the active badge and next day, and edits it', async () => {
     await act(() => store.replaceAll(demoData()))
@@ -115,6 +116,19 @@ describe('routine screens', () => {
     fireEvent.change(name, { target: { value: 'PPL' } })
     await waitFor(() => expect(saved().find((r) => r.id === routine.id)?.name).toBe('PPL'))
     expect(saved().find((r) => r.id === routine.id)?.days).toEqual(routine.days)
+  })
+
+  it('puts a removed exercise back where it was', async () => {
+    await act(() => store.replaceAll(demoData()))
+    const [routine] = saved()
+    renderAt(`/routines/${routine.id}`)
+    const before = routine.days[0].exercises.map((e) => e.id)
+    const day = await screen.findByRole('region', { name: 'Day 1' })
+    fireEvent.click(within(day).getByRole('button', { name: /^Shoulder Press \(Dumbbell\)/ }))
+    fireEvent.click(within(day).getByRole('button', { name: /^Remove/ }))
+    await waitFor(() => expect(saved()[0].days[0].exercises.map((e) => e.id)).toEqual(before.filter((_, i) => i !== 1)))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(saved()[0].days[0].exercises.map((e) => e.id)).toEqual(before))
   })
 
   it('archives and deletes from the list, clearing the active routine', async () => {

@@ -39,9 +39,7 @@ export function ProgressSections({
 }) {
   return (
     <>
-      <ConsistencyCard weeks={weeks} streak={streak} target={target} />
-      <MuscleSetsCard data={muscleSets} showTodayLink={linkExercises} />
-      <VolumeCard weeks={volume} unit={unit} />
+      <TopLiftsCard lifts={lifts} unit={unit} linkExercises={linkExercises} />
       <RecentPRsCard
         rows={prRows}
         exercisesById={exercisesById}
@@ -49,7 +47,9 @@ export function ProgressSections({
         unit={unit}
         linkExercises={linkExercises}
       />
-      <TopLiftsCard lifts={lifts} unit={unit} linkExercises={linkExercises} />
+      <ConsistencyCard weeks={weeks} streak={streak} target={target} />
+      <MuscleSetsCard data={muscleSets} showTodayLink={linkExercises} />
+      <VolumeCard weeks={volume} unit={unit} />
     </>
   )
 }

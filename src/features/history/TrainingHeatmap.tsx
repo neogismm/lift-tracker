@@ -23,15 +23,21 @@ export function TrainingHeatmap({ workouts, now }: { workouts: Workout[]; now?: 
 
   return (
     <div>
-      <div className="max-w-md">
+      <div className="grid max-w-md grid-cols-[1.25rem_minmax(0,1fr)]">
+        <span />
         <div
-          className="mb-1 grid h-3 gap-[3px] text-[10px] leading-3 text-muted"
+          className="mb-1 grid h-3 gap-[3px] text-xs leading-3 text-muted"
           style={{ gridTemplateColumns: `repeat(${weekCount}, minmax(0, 1fr))` }}
         >
           {months.map((m, i) => (
             <div key={i} className="overflow-visible whitespace-nowrap">
               {m}
             </div>
+          ))}
+        </div>
+        <div aria-hidden className="grid grid-rows-7 gap-[3px] text-xs leading-5 text-muted">
+          {['M', '', 'W', '', 'F', '', 'S'].map((d, i) => (
+            <span key={i} className="h-5">{d}</span>
           ))}
         </div>
         <div
@@ -44,14 +50,14 @@ export function TrainingHeatmap({ workouts, now }: { workouts: Workout[]; now?: 
             <div
               key={c.date.getTime()}
               title={c.future ? undefined : `${c.date.toLocaleDateString()}: ${c.count || 'no'} workout${c.count === 1 ? '' : 's'}`}
-              className={`aspect-square rounded-[3px] ${
+              className={`h-5 rounded-[3px] ${
                 c.future ? '' : c.count >= 2 ? 'bg-accent' : c.count === 1 ? 'bg-accent/65' : 'bg-surface-2'
               } ${c.today ? 'ring-1 ring-text/70' : ''}`}
             />
           ))}
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+      <div className="stat-grid mt-3 text-center">
         <Stat label="This week" value={stats.week} />
         <Stat label="This month" value={stats.month} />
         <Stat label="Total" value={stats.total} />
@@ -64,7 +70,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-lg bg-surface-2/60 px-2 py-1.5">
       <div className="text-lg font-semibold tabular-nums">{value}</div>
-      <div className="text-[11px] text-muted">{label}</div>
+      <div className="text-xs text-muted">{label}</div>
     </div>
   )
 }

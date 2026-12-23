@@ -15,7 +15,8 @@ export interface SetRef {
 export interface SessionStats {
   workoutId: string
   date: number
-  /** weight_reps: heaviest set with reps ≥ 1. bodyweight_reps: most added weight (0 when none). */
+  /** weight_reps: heaviest set with reps ≥ 1. bodyweight_reps: most added weight (0 when none).
+   *  Of several sets at that weight, the one with the most reps. */
   weight?: SetRef
   /** Most reps done at `weight`. */
   weightReps?: number
@@ -69,6 +70,7 @@ export function sessionStats(workout: Workout, exercise: Exercise): SessionStats
           st.weight = { value: w, setId: s.id }
           st.weightReps = r
         } else if (Math.abs(w - st.weight.value) <= EPS && r > (st.weightReps ?? 0)) {
+          st.weight = { value: st.weight.value, setId: s.id }
           st.weightReps = r
         }
         const e = estimate1RM(w, r)
@@ -89,6 +91,7 @@ export function sessionStats(workout: Workout, exercise: Exercise): SessionStats
           st.weight = { value: w, setId: s.id }
           st.weightReps = r
         } else if (Math.abs(w - st.weight.value) <= EPS && r > (st.weightReps ?? 0)) {
+          st.weight = { value: st.weight.value, setId: s.id }
           st.weightReps = r
         }
       }

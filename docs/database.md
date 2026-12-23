@@ -178,7 +178,8 @@ Document shapes (see `src/domain/types.ts` for the full types):
 - **Routine** — `id, name, days: [{ id, name, exercises: [{ id, exerciseId, sets, repMin, repMax,
   targetSeconds?, targetRpe?, notes? }] }], archived?, createdAt, updatedAt`.
 - **Settings** — `unit, defaultSets, defaultRepMin, defaultRepMax, steps, bodyweightKg?,
-  bodyweightGoalKg?, activeRoutineId?, weeklyTarget?, plateConfig?, updatedAt`.
+  bodyweightGoalKg?, activeRoutineId?, weeklyTarget?, pastWeeklyTargets?: [{ target, until }], plateConfig?,
+  restSeconds?, restSound?, updatedAt`.
 - **ExerciseMeta** — `exerciseId, step?: { kg?, lb? }, notes?, goal?: { weightKg, reps, createdAt },
   updatedAt`.
 - **BodyweightEntry** — `id, date, weightKg, updatedAt`.

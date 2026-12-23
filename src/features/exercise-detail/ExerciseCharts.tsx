@@ -5,14 +5,11 @@ import type { ExerciseTrendPoint } from '../../domain/analytics'
 import type { Exercise, ExerciseGoal, Unit } from '../../domain/types'
 import { displayWeight } from '../../domain/units'
 import { formatDate, formatShortDate } from '../history/format'
+import { ACCENT, axisProps, GRID, lineLabel, MUTED } from '../progress/chartTheme'
+import { useToday } from '../today/useNow'
 import { goalTargetE1rm } from './goal'
 import { chartGroups, type ChartGroup, type Metric } from './metrics'
 import { Segmented } from './Segmented'
-
-// Mirrors the tokens in src/index.css (SVG attributes can't use Tailwind classes).
-const ACCENT = '#a3e635'
-const MUTED = '#a1a1aa'
-const GRID = '#3d3d45'
 
 const DAY = 86_400_000
 const RANGES = [
@@ -42,7 +39,7 @@ export function ExerciseCharts({
   goal?: ExerciseGoal
 }) {
   const [range, setRange] = useState<RangeKey>('3M')
-  const [now] = useState(() => Date.now())
+  const now = useToday()
   const groups = useMemo(() => chartGroups(exercise, unit, points), [exercise, unit, points])
   const goalE1rm = useMemo(
     () => (goal && exercise.kind === 'weight_reps' ? displayWeight(goalTargetE1rm(goal), unit) : undefined),
@@ -66,7 +63,7 @@ export function ExerciseCharts({
 
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="px-1 font-semibold">Progress</h2>
         <Segmented ariaLabel="Chart range" options={RANGES.map((r) => ({ value: r.value, label: r.label }))} value={range} onChange={setRange} />
       </div>
@@ -91,11 +88,12 @@ function ChartCard({ group, data: points, goalE1rm }: { group: ChartGroup; data:
   const reference = metric.key === 'e1rm' ? goalE1rm : undefined
   const last = data[data.length - 1]
   const delta = data.length >= 2 ? last.value - data[0].value : undefined
+  const deltaText = delta != null ? metric.delta(delta) : ''
   const improved = delta != null && (metric.lowerIsBetter ? delta < 0 : delta > 0)
 
   return (
     <Card className="px-3 pb-2 pt-3">
-      <div className="flex min-h-10 items-center justify-between gap-2 px-1">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1">
         <h3 className="text-sm font-medium text-muted">{group.title}</h3>
         {group.metrics.length > 1 && (
           <Segmented
@@ -106,16 +104,19 @@ function ChartCard({ group, data: points, goalE1rm }: { group: ChartGroup; data:
           />
         )}
       </div>
+      {metric.key === 'e1rm' && (
+        <p className="px-1 pb-1.5 text-xs text-muted">e1RM: the most you could lift once, estimated from your best set.</p>
+      )}
       {last ? (
         <>
           <div className="flex flex-wrap items-baseline gap-x-2 px-1">
             <span className="text-2xl font-semibold tabular-nums">{metric.format(last.value)}</span>
-            {delta != null && Math.abs(delta) > 1e-9 && (
-              <span className={`text-sm tabular-nums ${improved ? 'text-success' : 'text-muted'}`}>{metric.delta(delta)}</span>
+            {/[1-9]/.test(deltaText) && (
+              <span className={`text-sm tabular-nums ${improved ? 'text-success' : 'text-muted'}`}>{deltaText}</span>
             )}
           </div>
           <div className="mt-2 -ml-1">
-            <TrendChart type={group.type} metric={metric} data={data} reference={reference} />
+            <TrendChart name={`${metric.label} per workout`} type={group.type} metric={metric} data={data} reference={reference} />
           </div>
         </>
       ) : (
@@ -125,14 +126,19 @@ function ChartCard({ group, data: points, goalE1rm }: { group: ChartGroup; data:
   )
 }
 
-const axisProps = {
-  stroke: MUTED,
-  tick: { fontSize: 11, fill: MUTED },
-  tickLine: false,
-  axisLine: false,
-} as const
-
-function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; metric: Metric; data: Datum[]; reference?: number }) {
+function TrendChart({
+  name,
+  type,
+  metric,
+  data,
+  reference,
+}: {
+  name: string
+  type: 'line' | 'bar'
+  metric: Metric
+  data: Datum[]
+  reference?: number
+}) {
   const style = { width: '100%', height: 190 }
   const margin = { top: 6, right: 10, bottom: 0, left: 0 }
   // Make sure a goal line above/below the session data still fits in the plot.
@@ -153,7 +159,7 @@ function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; m
   }, [data, reference])
   const tooltip = (
     <Tooltip
-      cursor={type === 'bar' ? { fill: GRID, fillOpacity: 0.35 } : { stroke: GRID }}
+      cursor={type === 'bar' ? { fill: GRID, fillOpacity: 0.35, stroke: 'none' } : { stroke: GRID }}
       isAnimationActive={false}
       content={({ active, payload }) => <ChartTooltip active={active} datum={payload?.[0]?.payload as Datum | undefined} metric={metric} />}
     />
@@ -161,7 +167,7 @@ function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; m
   const yAxis = (
     <YAxis
       {...axisProps}
-      width={44}
+      width="auto"
       tickFormatter={metric.axis}
       domain={type === 'bar' ? [0, 'auto'] : yDomain}
       reversed={metric.lowerIsBetter}
@@ -173,7 +179,7 @@ function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; m
 
   if (type === 'bar') {
     return (
-      <BarChart responsive style={style} data={data} margin={margin}>
+      <BarChart aria-label={name} responsive style={style} data={data} margin={margin}>
         {grid}
         <XAxis {...axisProps} dataKey="date" tickFormatter={(d: number) => formatShortDate(d, false)} minTickGap={24} />
         {yAxis}
@@ -193,7 +199,7 @@ function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; m
 
   const single = data.length === 1
   return (
-    <LineChart responsive style={style} data={data} margin={margin}>
+    <LineChart aria-label={name} responsive style={style} data={data} margin={margin}>
       {grid}
       <XAxis
         {...axisProps}
@@ -214,7 +220,7 @@ function TrendChart({ type, metric, data, reference }: { type: 'line' | 'bar'; m
           strokeWidth={1.5}
           strokeDasharray="4 4"
           ifOverflow="extendDomain"
-          label={{ value: 'Goal e1RM', position: 'insideTopRight', fill: MUTED, fontSize: 10 }}
+          label={{ value: 'Goal e1RM', position: 'insideTopRight', ...lineLabel }}
         />
       )}
       <Line
@@ -236,7 +242,7 @@ function ChartTooltip({ active, datum, metric }: { active?: boolean; datum?: Dat
   if (!active || !datum) return null
   const detail = metric.detail?.(datum.point)
   return (
-    <div className="rounded-lg border border-border bg-surface-2 px-2.5 py-1.5 text-xs shadow-lg">
+    <div role="status" className="rounded-lg border border-border bg-surface-2 px-2.5 py-1.5 text-xs shadow-lg">
       <div className="text-muted">{formatDate(datum.date)}</div>
       <div className="font-semibold tabular-nums">
         {metric.format(datum.value)}

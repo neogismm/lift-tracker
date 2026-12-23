@@ -1,16 +1,18 @@
 // Friends tab: incoming requests, current friends and sent requests.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Button, Card, EmptyState } from '../../components/ui'
 import { acceptRequest, declineRequest, removeConnection } from '../../data/social'
 import type { Connection } from '../../domain/social'
 import { profileName } from '../../domain/social'
 import { paths } from '../../paths'
+import { ConfirmSheet } from '../settings/ConfirmSheet'
 import { useRowAction } from './FriendsActions'
 import { Avatar } from './Avatar'
 
 export function FriendsLists({ connections, onDiscover }: { connections: Connection[]; onDiscover: () => void }) {
   const { pending, error, run } = useRowAction()
+  const [declining, setDeclining] = useState<Connection | null>(null)
 
   const incoming = connections.filter((c) => c.relation === 'incoming')
   const friends = connections.filter((c) => c.relation === 'friends')
@@ -35,7 +37,12 @@ export function FriendsLists({ connections, onDiscover }: { connections: Connect
         <Section title="Requests" count={incoming.length}>
           {incoming.map((c) => (
             <li key={c.userId}>
-              <PersonLine conn={c} error={rowError(c)}>
+              <Link to={paths.friend(c.userId)} className="block transition-colors active:bg-surface-2">
+                <PersonLine conn={c} error={rowError(c)}>
+                  {null}
+                </PersonLine>
+              </Link>
+              <div className="grid grid-cols-2 gap-2 px-3 pb-3">
                 <Button
                   size="sm"
                   variant="primary"
@@ -47,14 +54,14 @@ export function FriendsLists({ connections, onDiscover }: { connections: Connect
                 </Button>
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   aria-label={`Decline request from ${profileName(c)}`}
                   disabled={pending === c.userId}
-                  onClick={() => void run(c.userId, () => declineRequest(c.userId))}
+                  onClick={() => setDeclining(c)}
                 >
                   Decline
                 </Button>
-              </PersonLine>
+              </div>
             </li>
           ))}
         </Section>
@@ -113,6 +120,17 @@ export function FriendsLists({ connections, onDiscover }: { connections: Connect
           </Button>
         </Card>
       )}
+
+      <ConfirmSheet
+        open={declining != null}
+        title={declining ? `Decline ${profileName(declining)}'s request?` : ''}
+        confirmLabel="Decline"
+        danger
+        onConfirm={() => declining && void run(declining.userId, () => declineRequest(declining.userId))}
+        onClose={() => setDeclining(null)}
+      >
+        <p>They won't be notified, and they can ask again.</p>
+      </ConfirmSheet>
     </div>
   )
 }

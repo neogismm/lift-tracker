@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Workout } from './types'
-import { DEFAULT_WEEKLY_TARGET, weeklyStreak } from './streak'
+import { changeWeeklyTarget, DEFAULT_WEEKLY_TARGET, weeklyStreak } from './streak'
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime()
 
@@ -88,5 +88,36 @@ describe('weeklyStreak', () => {
     // US DST starts 2026-03-08 and EU DST 2026-03-29; calendar math must not assume 7 × 24 h.
     const ws = [2, 9, 16, 23].map((day, i) => workout(`w${i}`, at(2026, 3, day, 12)))
     expect(weeklyStreak(ws, 1, at(2026, 3, 23, 12))).toEqual({ current: 4, best: 4, thisWeek: 1, target: 1 })
+  })
+})
+
+describe('changing the weekly target', () => {
+  // Mondays: 16, 23, 30 Nov and 7 Dec 2026. One workout in each week, a target of 1.
+  const workouts = [16, 23, 30].map((d) => workout(`nov${d}`, at(2026, 11, d))).concat(workout('dec7', at(2026, 12, 7)))
+  const now = at(2026, 12, 9)
+
+  it('keeps earlier weeks on the target they were trained under', () => {
+    expect(weeklyStreak(workouts, 1, now).current).toBe(4)
+    const patch = changeWeeklyTarget({ weeklyTarget: 1 }, 3, now)
+    expect(patch).toEqual({ weeklyTarget: 3, pastWeeklyTargets: [{ target: 1, until: '2026-12-07' }] })
+    // This week is judged by the new target, so the run ends last week instead of vanishing.
+    expect(weeklyStreak(workouts, 3, now, patch.pastWeeklyTargets)).toEqual({ current: 3, best: 3, thisWeek: 1, target: 3 })
+  })
+
+  it('records one change per week, and none when nothing changes', () => {
+    const first = changeWeeklyTarget({ weeklyTarget: 1 }, 3, now)
+    const second = changeWeeklyTarget(first, 5, at(2026, 12, 13, 23))
+    expect(second).toEqual({ weeklyTarget: 5, pastWeeklyTargets: first.pastWeeklyTargets })
+    const nextWeek = changeWeeklyTarget(second, 2, at(2026, 12, 14, 1))
+    expect(nextWeek.pastWeeklyTargets).toEqual([{ target: 1, until: '2026-12-07' }, { target: 5, until: '2026-12-14' }])
+    expect(changeWeeklyTarget({ weeklyTarget: 3 }, 3, now)).toEqual({ weeklyTarget: 3 })
+  })
+
+  it('assumes the default target for someone who never set one', () => {
+    expect(changeWeeklyTarget({}, 5, now).pastWeeklyTargets).toEqual([{ target: DEFAULT_WEEKLY_TARGET, until: '2026-12-07' }])
+  })
+
+  it('ignores damaged entries', () => {
+    expect(weeklyStreak(workouts, 1, now, [{ target: 9, until: 'soon' }]).current).toBe(4)
   })
 })

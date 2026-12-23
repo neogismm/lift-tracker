@@ -3,7 +3,9 @@ import { ExercisePicker } from '../../components/ExercisePicker'
 import { Button, Page, PageHeader, TextInput } from '../../components/ui'
 import { store, useData, useExercises } from '../../data/hooks'
 import { newId } from '../../domain/ids'
-import type { Routine, RoutineDay } from '../../domain/types'
+import { MAX_NAME_LENGTH, type Routine, type RoutineDay } from '../../domain/types'
+import { UndoToast } from '../workout/UndoToast'
+import { useUndoNotice } from '../workout/useUndoNotice'
 import { Badge, ConfirmSheet, Icon } from './bits'
 import { DayCard } from './DayCard'
 import { DragGhost } from './DragGhost'
@@ -24,6 +26,7 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
   const [pickerDayId, setPickerDayId] = useState<string | null>(null)
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
   const [dayToDelete, setDayToDelete] = useState<RoutineDay | null>(null)
+  const undo = useUndoNotice(routine)
   const isActive = settings.activeRoutineId === routine.id
   // Days that existed when the editor opened must not animate in (the screen already fades in).
   const [initialDayIds] = useState(() => new Set(initial.days.map((d) => d.id)))
@@ -45,6 +48,18 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
     dispatch({ type: 'addExercise', dayId: pickerDayId, exercise: newRoutineExercise({ id: exerciseId, kind: exercise?.kind }, settings) })
   }
 
+  function removeExercise(day: RoutineDay, rowId: string) {
+    const index = day.exercises.findIndex((e) => e.id === rowId)
+    const exercise = day.exercises[index]
+    if (!exercise) return
+    dispatch({ type: 'removeExercise', dayId: day.id, rowId })
+    undo.show(
+      `${byId.get(exercise.exerciseId)?.name ?? 'Exercise'} removed`,
+      () => dispatch({ type: 'addExercise', dayId: day.id, exercise, index }),
+      { keep: true, applies: (r) => r.days.some((d) => d.id === day.id) },
+    )
+  }
+
   function deleteDay(day: RoutineDay) {
     if (day.exercises.length === 0) dispatch({ type: 'removeDay', dayId: day.id })
     else setDayToDelete(day)
@@ -64,6 +79,7 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
         expandedRow={expandedRow}
         onToggleRow={toggleRow}
         onAddExercise={() => setPickerDayId(day.id)}
+        onRemoveExercise={(rowId) => removeExercise(day, rowId)}
         onDelete={() => deleteDay(day)}
         onDragStart={(event) => dayReorder.beginDrag(event, i)}
         animateIn={!initialDayIds.has(day.id)}
@@ -80,6 +96,7 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
           <TextInput
             aria-label="Routine name"
             placeholder="Routine name"
+            maxLength={MAX_NAME_LENGTH}
             className="text-base font-semibold"
             value={name}
             onChange={(e) => {
@@ -147,10 +164,11 @@ export function RoutineEditor({ initial }: { initial: Routine }) {
       <ConfirmSheet
         open={dayToDelete != null}
         title={`Delete “${dayToDelete?.name.trim() || 'day'}”?`}
-        message={`Its ${dayToDelete?.exercises.length} exercise(s) will be removed from this routine. Past workouts keep their data.`}
+        message={`Its ${dayToDelete?.exercises.length === 1 ? 'exercise' : `${dayToDelete?.exercises.length} exercises`} will be removed from this routine. Past workouts keep their data.`}
         onConfirm={() => dayToDelete && dispatch({ type: 'removeDay', dayId: dayToDelete.id })}
         onClose={() => setDayToDelete(null)}
       />
+      <UndoToast notice={undo.notice} onDismiss={undo.dismiss} />
     </>
   )
 }

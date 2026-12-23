@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 import type { Workout } from '../../domain/types'
 import { paths } from '../../paths'
-import { doneSetCount, formatDay, formatMinutes, recentWorkouts } from './summary'
+import { workingSetCount } from '../workout/logic'
+import { formatDay, formatMinutes, recentWorkouts } from './summary'
 
 /** Last 3 finished workouts → their workout page (the full list lives in History). */
 export function RecentWorkouts({ workouts, now }: { workouts: Workout[]; now: number }) {
@@ -14,14 +15,14 @@ export function RecentWorkouts({ workouts, now }: { workouts: Workout[]; now: nu
         <h2 className="text-sm font-medium text-muted">Recent</h2>
         <Link
           to={paths.history()}
-          className="-my-2.5 py-2.5 pl-4 text-sm text-accent transition-opacity active:opacity-70"
+          className="-my-3 py-3 pl-4 text-sm text-accent transition-opacity active:opacity-70"
         >
           See all
         </Link>
       </div>
       <ul className="divide-y divide-border/40 overflow-hidden rounded-xl border border-border/60 bg-surface">
         {recent.map((w) => {
-          const sets = doneSetCount(w)
+          const sets = workingSetCount(w)
           return (
             <li key={w.id}>
               <Link

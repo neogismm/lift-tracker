@@ -60,7 +60,7 @@ export function StillToHit({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="h-10 shrink-0 rounded-full px-3 text-xs text-muted underline underline-offset-2 active:text-text"
+          className="h-11 shrink-0 rounded-full px-3 text-xs text-muted underline underline-offset-2 active:text-text"
         >
           {expanded ? 'Less' : `+${hidden} more`}
         </button>
@@ -71,13 +71,13 @@ export function StillToHit({
   if (emptyWorkout) {
     return (
       <section className="card animate-rise px-4 py-5">
-        <h2 className="text-[11px] font-semibold tracking-[0.08em] text-accent uppercase">Still to hit this week</h2>
+        <h2 className="text-xs font-semibold tracking-[0.08em] text-accent uppercase">Still to hit this week</h2>
         <p className="mt-1 text-lg font-semibold tracking-[-0.01em]">Pick a muscle to start</p>
         <p className="mt-0.5 text-sm leading-relaxed text-muted">
           Tap a group and we’ll line up exercises you usually do for it.
         </p>
         {chips}
-        <p className="mt-3 text-[11px] text-muted">Aim for {target} sets per group each week.</p>
+        <p className="mt-3 text-xs text-muted">Aim for {target} sets per group each week.</p>
       </section>
     )
   }
@@ -85,8 +85,8 @@ export function StillToHit({
   return (
     <section className="rounded-xl border border-border/60 bg-surface px-3 py-2.5" aria-label="Still to hit this week">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <h2 className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Still to hit this week</h2>
-        <span className="shrink-0 text-[11px] text-muted tabular-nums">
+        <h2 className="text-xs font-semibold tracking-[0.06em] text-muted uppercase">Still to hit this week</h2>
+        <span className="shrink-0 text-xs text-muted tabular-nums">
           {remaining.length} {remaining.length === 1 ? 'group' : 'groups'} left
         </span>
       </div>
@@ -96,20 +96,17 @@ export function StillToHit({
 }
 
 function GroupChip({ group, onClick }: { group: GroupCoverage; onClick: () => void }) {
-  const untouched = group.status === 'untouched'
   return (
     <button
       type="button"
       aria-label={`${group.label}: ${setsLabel(group)} sets this week`}
       onClick={onClick}
-      className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm whitespace-nowrap transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] ${
-        untouched
-          ? 'border-warning/50 bg-warning/10 font-semibold text-warning'
-          : 'border-border bg-surface-2 text-text active:bg-border'
+      className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3.5 text-sm whitespace-nowrap transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] active:bg-border ${
+        group.status === 'untouched' ? 'font-semibold' : ''
       }`}
     >
       <span>{group.label}</span>
-      <span className={`text-xs tabular-nums ${untouched ? 'text-warning/75' : 'text-muted'}`}>{setsLabel(group)}</span>
+      <span className="text-xs font-normal text-muted tabular-nums">{setsLabel(group)}</span>
     </button>
   )
 }
@@ -171,7 +168,7 @@ export function GroupSuggestSheet({
                       >
                         <ExerciseThumb exercise={exercise} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{exercise.name}</span>
+                          <span className="line-clamp-2 leading-snug font-medium">{exercise.name}</span>
                           <span className="block truncate text-xs text-muted">
                             {lastDoneLabel(u.lastDoneAt, u.doneThisWeek, now)}
                             {u.sessions > 1 ? ` · ${u.sessions} sessions` : ''}

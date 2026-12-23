@@ -241,6 +241,27 @@ export function applyRoutineChanges({
   }
 }
 
+/**
+ * The workout as a session of the one-day routine that was just made from it, so the routine knows when
+ * it was last done. A workout that already belongs to a routine keeps it.
+ */
+export function linkToRoutine(workout: Workout, routine: Routine, routines: readonly Routine[]): Workout {
+  const day = routine.days[0]
+  if (!day || findSyncTarget(workout, routines)) return workout
+  // routineFromWorkout made one row per entry with working sets, in order.
+  let row = 0
+  return {
+    ...workout,
+    routineId: routine.id,
+    routineDayId: day.id,
+    exercises: workout.exercises.map((entry) => {
+      const { routineExerciseId: _old, ...rest } = entry
+      if (doneWorkingSetCount(entry) === 0) return rest
+      return { ...rest, routineExerciseId: day.exercises[row++].id }
+    }),
+  }
+}
+
 export interface RoutineFromWorkoutArgs {
   workout: Workout
   settings: Settings

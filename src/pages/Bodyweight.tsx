@@ -1,14 +1,18 @@
 import { useState } from 'react'
 import { Button, EmptyState, Page, PageHeader } from '../components/ui'
-import { useBodyweight, useSettings } from '../data/hooks'
+import { store, useBodyweight, useSettings } from '../data/hooks'
 import type { BodyweightEntry } from '../domain/types'
 import { HistoryList, Overview, ScaleIcon, TrendCard } from '../features/bodyweight/BodyweightSections'
 import { GoalSheet, LogWeightSheet } from '../features/bodyweight/WeightSheets'
+import { useToday } from '../features/today/useNow'
+import { UndoToast } from '../features/workout/UndoToast'
+import { useUndoNotice } from '../features/workout/useUndoNotice'
 
 export default function Bodyweight() {
   const entries = useBodyweight()
   const { unit, bodyweightGoalKg } = useSettings()
-  const [now] = useState(() => Date.now())
+  const now = useToday()
+  const undo = useUndoNotice()
   const [logOpen, setLogOpen] = useState(false)
   const [editing, setEditing] = useState<BodyweightEntry | null>(null)
   const [goalOpen, setGoalOpen] = useState(false)
@@ -46,7 +50,12 @@ export default function Bodyweight() {
 
       <LogWeightSheet open={logOpen} onClose={() => setLogOpen(false)} />
       <LogWeightSheet open={editing != null} entry={editing ?? undefined} onClose={() => setEditing(null)} />
-      <GoalSheet open={goalOpen} onClose={() => setGoalOpen(false)} />
+      <GoalSheet
+        open={goalOpen}
+        onClose={() => setGoalOpen(false)}
+        onRemoved={(goalKg) => undo.show('Goal removed', () => store.updateSettings({ bodyweightGoalKg: goalKg }))}
+      />
+      <UndoToast notice={undo.notice} onDismiss={undo.dismiss} />
     </>
   )
 }

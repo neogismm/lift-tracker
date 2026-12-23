@@ -135,7 +135,7 @@ function RoutineCard({
   return (
     <article className={`flex items-stretch rounded-xl border bg-surface ${active ? 'border-accent/50' : 'border-border/60'}`}>
       <Link to={paths.routine(routine.id)} className="flex min-w-0 flex-1 flex-col gap-1 rounded-l-xl p-4 transition-colors active:bg-surface-2">
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-x-2">
           <span className="truncate font-semibold">{routine.name}</span>
           {active && <Badge>Active</Badge>}
           {routine.archived && <Badge tone="muted">Archived</Badge>}

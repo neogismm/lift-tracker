@@ -11,6 +11,7 @@ export interface DialogSpec {
   title: string
   body?: ReactNode
   actions: DialogAction[]
+  cancelLabel?: string
 }
 
 /** Confirmation / choice dialog. Every action closes it; "Cancel" is always offered. */
@@ -34,7 +35,7 @@ export function ChoiceDialog({ spec, onClose }: { spec: DialogSpec | null; onClo
             </Button>
           ))}
           <Button size="lg" variant="ghost" onClick={onClose}>
-            Cancel
+            {spec.cancelLabel ?? 'Cancel'}
           </Button>
         </div>
       )}
@@ -82,8 +83,9 @@ function NotesBody({ initial, onSave, onClose }: { initial: string | undefined; 
     <div className="flex flex-col gap-3 p-4">
       <textarea
         autoFocus
+        aria-label="Notes"
         rows={5}
-        className="w-full resize-none rounded-lg border border-border bg-surface-2 p-3 text-text placeholder:text-muted focus:border-accent focus:outline-none"
+        className="w-full resize-none rounded-lg border border-field bg-surface-2 p-3 text-text placeholder:text-muted focus:border-accent focus:outline-none"
         placeholder="Add a note…"
         value={text}
         onChange={(e) => setText(e.target.value)}

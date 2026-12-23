@@ -71,7 +71,7 @@ describe('buildShareCardData', () => {
     expect(data.date).toBe('Sat 5 Dec 2026')
     expect(data.stats).toEqual([
       { label: 'Duration', value: '1:05:00' },
-      { label: 'Sets', value: '7' },
+      { label: 'Sets', value: '5' },
       { label: 'Volume', value: '1,620 kg' },
     ])
   })

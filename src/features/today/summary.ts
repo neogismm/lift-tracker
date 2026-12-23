@@ -85,13 +85,13 @@ export function targetLabel(re: Pick<RoutineExercise, 'sets' | 'repMin' | 'repMa
   return re.sets === 1 ? '1 set' : `${re.sets} sets`
 }
 
-/** "45 min", "1 h 5 min", "2 h". */
+/** "45 min", "1h 5m", "2h". */
 export function formatMinutes(ms: number): string {
   const total = Math.max(0, Math.round(ms / 60_000))
   const h = Math.floor(total / 60)
   const m = total % 60
   if (h === 0) return `${m} min`
-  return m === 0 ? `${h} h` : `${h} h ${m} min`
+  return m === 0 ? `${h}h` : `${h}h ${m}m`
 }
 
 /** "Today", "Yesterday", "Mon, Nov 30", "Mon, Nov 30, 2025" (other years). */
@@ -118,10 +118,12 @@ export function formatAgo(ts: number, now: number): string {
   return `${Math.floor(days / 30)} months ago`
 }
 
-/** Short greeting for the header by local hour. */
-export function greeting(now: number): string {
+/** By local hour; the greeting and the name of a new workout both use it. */
+export function partOfDay(now: number): 'morning' | 'afternoon' | 'evening' {
   const h = new Date(now).getHours()
-  if (h >= 5 && h < 12) return 'Good morning'
-  if (h >= 12 && h < 18) return 'Good afternoon'
-  return 'Good evening'
+  if (h >= 5 && h < 12) return 'morning'
+  return h >= 12 && h < 17 ? 'afternoon' : 'evening'
 }
+
+/** Short greeting for the header. */
+export const greeting = (now: number) => `Good ${partOfDay(now)}`

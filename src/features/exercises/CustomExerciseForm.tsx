@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Button, TextInput } from '../../components/ui'
 import { store, useExercises, useRoutines, useWorkouts } from '../../data/hooks'
-import { EQUIPMENT, MUSCLES, type Equipment, type Exercise, type ExerciseKind, type Muscle } from '../../domain/types'
+import { EQUIPMENT, MAX_NAME_LENGTH, MUSCLES, type Equipment, type Exercise, type ExerciseKind, type Muscle } from '../../domain/types'
 import { Chip } from './Chip'
 import { buildCustomExercise, draftFrom, guessEquipment, guessKind, type CustomExerciseDraft } from './customExercise'
 import { EQUIPMENT_LABEL, KIND_HINT, KIND_LABEL, muscleLabel } from './labels'
@@ -40,11 +40,13 @@ export function CustomExerciseForm({
   /** Edit this exercise; omit to create a new one. */
   exercise?: Exercise
   initialName?: string
+  /** The saved exercise, or the existing one the user picked instead of a duplicate. */
   onSaved: (exercise: Exercise) => void
   onDeleted?: () => void
   onCancel: () => void
 }) {
   const { all } = useExercises()
+  const originalKey = exercise && normalize(exercise.name)
   const routines = useRoutines()
   const workouts = useWorkouts()
   const [draft, setDraft] = useState<CustomExerciseDraft>(() => draftFrom(exercise, initialName))
@@ -58,11 +60,14 @@ export function CustomExerciseForm({
     [exercise, routines, workouts],
   )
 
+  // The new exercise is in the list before this form is gone; it isn't a duplicate of itself.
+  const [saved, setSaved] = useState(false)
   const trimmed = draft.name.trim()
   const duplicate = useMemo(() => {
     const key = normalize(trimmed)
-    return key ? all.find((e) => e.id !== exercise?.id && normalize(e.name) === key) : undefined
-  }, [all, exercise?.id, trimmed])
+    if (saved || !key || key === originalKey) return undefined
+    return all.find((e) => e.id !== exercise?.id && normalize(e.name) === key)
+  }, [all, exercise?.id, originalKey, saved, trimmed])
 
   function withEquipment(d: CustomExerciseDraft, equipment: Equipment, t = touched): CustomExerciseDraft {
     return {
@@ -81,10 +86,11 @@ export function CustomExerciseForm({
   }
 
   function save() {
-    if (!trimmed) return
-    const saved = buildCustomExercise(draft, exercise)
-    store.saveCustomExercise(saved)
-    onSaved(saved)
+    if (!trimmed || duplicate) return
+    const next = buildCustomExercise(draft, exercise)
+    setSaved(true)
+    store.saveCustomExercise(next)
+    onSaved(next)
   }
 
   function remove() {
@@ -129,7 +135,8 @@ export function CustomExerciseForm({
     )
   }
 
-  const kindChanged = exercise && draft.kind !== exercise.kind && (usage?.workouts ?? 0) > 0
+  // Another type shows other values, so sets already logged would look empty.
+  const logged = usage?.workouts ?? 0
 
   return (
     <form
@@ -146,6 +153,7 @@ export function CustomExerciseForm({
             autoFocus={!exercise}
             enterKeyHint="done"
             placeholder="e.g. Cable Y-Raise"
+            maxLength={MAX_NAME_LENGTH}
             value={draft.name}
             onChange={(e) => setName(e.target.value)}
             // Enter dismisses the keyboard; the Create/Save button submits.
@@ -155,28 +163,36 @@ export function CustomExerciseForm({
                 e.currentTarget.blur()
               }
             }}
-            aria-invalid={!trimmed}
+            aria-invalid={!trimmed || !!duplicate}
           />
-          {duplicate && (
-            <span className="text-xs text-warning">
-              “{duplicate.name}” already exists{duplicate.isCustom ? ' in your exercises' : ' in the library'}.
-            </span>
-          )}
         </label>
+        {duplicate && (
+          <div role="alert" className="-mt-3 flex flex-wrap items-center gap-x-2 text-xs text-warning">
+            <span>
+              “{duplicate.name}” is already {duplicate.isCustom ? 'one of your exercises' : 'in the library'}.
+            </span>
+            {!exercise && (
+              <button type="button" className="min-h-11 font-semibold text-accent underline underline-offset-2" onClick={() => onSaved(duplicate)}>
+                Use that one
+              </button>
+            )}
+          </div>
+        )}
 
-        <Section label="Logged as" hint={kindChanged ? 'Sets you already logged keep their values.' : undefined}>
+        <Section label="Logged as" hint={logged > 0 ? `Fixed, because ${plural(logged, 'workout')} already ${logged === 1 ? 'uses' : 'use'} it. Create a new exercise to log it another way.` : undefined}>
           <div className="grid grid-cols-2 gap-2">
             {KINDS.map((k) => (
               <button
                 key={k}
                 type="button"
                 aria-pressed={draft.kind === k}
+                disabled={logged > 0 && draft.kind !== k}
                 onClick={() => {
                   setTouched((t) => ({ ...t, kind: true }))
                   setDraft((d) => ({ ...d, kind: k }))
                 }}
-                className={`flex min-h-14 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left ${
-                  draft.kind === k ? 'border-accent bg-accent/10' : 'border-border bg-surface-2 active:bg-border'
+                className={`flex min-h-14 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left disabled:opacity-40 ${
+                  draft.kind === k ? 'border-accent bg-accent/10' : 'border-field bg-surface-2 active:bg-border'
                 }`}
               >
                 <span className={`text-sm ${draft.kind === k ? 'font-medium text-accent' : ''}`}>{KIND_LABEL[k]}</span>
@@ -213,11 +229,14 @@ export function CustomExerciseForm({
               setTouched((t) => ({ ...t, perHand: true }))
               setDraft((d) => ({ ...d, perHand: !d.perHand }))
             }}
-            className="flex items-center gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-left"
+            className="flex items-center gap-3 rounded-lg border border-field bg-surface-2 px-3 py-2.5 text-left"
           >
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">Weight is per hand</span>
-              <span className="block text-xs text-muted">Log one dumbbell's weight; volume counts both.</span>
+              <span className="block text-xs text-muted">
+                Log one dumbbell's weight; volume counts both.
+                {exercise && logged > 0 && draft.perHand !== exercise.perHand && ' This also changes the volume of past workouts.'}
+              </span>
             </span>
             <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${draft.perHand ? 'bg-accent' : 'bg-border'}`}>
               <span
@@ -262,7 +281,7 @@ export function CustomExerciseForm({
             </div>
           </Section>
         ) : (
-          <button type="button" className="self-start py-2 text-sm text-muted underline underline-offset-2" onClick={() => setShowSecondary(true)}>
+          <button type="button" className="min-h-11 self-start text-sm text-muted underline underline-offset-2" onClick={() => setShowSecondary(true)}>
             + Secondary muscles (optional)
           </button>
         )}
@@ -278,7 +297,7 @@ export function CustomExerciseForm({
         <Button className="flex-1" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" className="flex-1" disabled={!trimmed}>
+        <Button type="submit" variant="primary" className="flex-1" disabled={!trimmed || !!duplicate}>
           {exercise ? 'Save' : 'Create'}
         </Button>
       </div>

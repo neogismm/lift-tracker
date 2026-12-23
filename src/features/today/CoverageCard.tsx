@@ -17,13 +17,10 @@ import { exerciseName } from './exerciseName'
 import { formatAgo } from './summary'
 import { useNow } from './useNow'
 
-/** How many "regulars not done" exercises show before the "+N more" toggle. */
-const REGULARS_VISIBLE = 6
-
 /**
- * This week's muscle coverage, glanceable: the least-covered groups are rows (tap one for the
- * usual exercises that hit it), completed groups collapse into one checked line, and a short
- * "regulars not done yet" list nudges the exercises that usually appear in the user's week.
+ * This week's muscle coverage, glanceable: every group with its sets and a bar (tap one for the usual
+ * exercises that hit it), and a short list of the exercises that usually appear in the user's week but
+ * haven't been done yet.
  */
 export function CoverageCard() {
   const workouts = useWorkouts()
@@ -33,7 +30,6 @@ export function CoverageCard() {
   const regulars = useMemo(() => regularsNotDoneThisWeek(workouts, byId, now), [workouts, byId, now])
 
   const [openGroup, setOpenGroup] = useState<GroupCoverage['key'] | null>(null)
-  const [showDone, setShowDone] = useState(false)
   const [showAllRegulars, setShowAllRegulars] = useState(false)
   const uid = useId()
 
@@ -43,16 +39,14 @@ export function CoverageCard() {
     [openGroup, workouts, byId, now],
   )
 
-  const notDone = coverage.filter((g) => g.status !== 'done')
-  const done = coverage.filter((g) => g.status === 'done')
+  const open = coverage.find((g) => g.key === openGroup)
   const hit = coverage.filter((g) => g.sets > 0).length
-  const regularsShown = showAllRegulars ? regulars : regulars.slice(0, REGULARS_VISIBLE)
 
   if (workouts.length === 0) {
     return (
       <Card className="animate-rise px-3 py-3">
-        <h2 className="px-1 text-[15px] font-semibold">This week</h2>
-        <p className="mt-1 px-1 text-[13px] text-muted">
+        <h2 className="px-1 text-[0.9375rem] font-semibold">Muscles this week</h2>
+        <p className="mt-1 px-1 text-[0.8125rem] text-muted">
           No workouts yet — your weekly muscle coverage will show up here.
         </p>
       </Card>
@@ -60,13 +54,11 @@ export function CoverageCard() {
   }
 
   const toggleGroup = (key: GroupCoverage['key']) => setOpenGroup((current) => (current === key ? null : key))
-  const donePanelId = `${uid}-done`
-  const doneLabels = done.map((g) => g.label).join(', ')
 
   return (
     <Card className="animate-rise px-3 py-3">
       <div className="flex items-baseline justify-between gap-3 px-1">
-        <h2 className="text-[15px] font-semibold">This week</h2>
+        <h2 className="text-[0.9375rem] font-semibold">Muscles this week</h2>
         <span
           className="text-xs text-muted"
           title="A group is hit once it has any working sets this week (primary muscles count 1, secondary ½). At 10 sets it's complete."
@@ -75,86 +67,43 @@ export function CoverageCard() {
         </span>
       </div>
 
-      <ul className="mt-1.5">
-        {notDone.map((g) => (
+      {/* Two columns, or one when the text is too large for two. */}
+      <ul className="mt-1.5 grid grid-cols-[repeat(auto-fit,minmax(max(7.5rem,40%),1fr))] gap-x-4">
+        {coverage.map((g) => (
           <li key={g.key}>
-            <GroupRow
-              group={g}
-              panelId={`${uid}-${g.key}`}
-              open={openGroup === g.key}
-              onToggle={() => toggleGroup(g.key)}
-              now={now}
-              byId={byId}
-              usual={openGroup === g.key ? usual : []}
-            />
+            <GroupCell group={g} open={openGroup === g.key} panelId={`${uid}-panel`} onToggle={() => toggleGroup(g.key)} />
           </li>
         ))}
       </ul>
+      {open && <GroupPanel id={`${uid}-panel`} group={open} now={now} byId={byId} usual={usual} />}
 
-      {done.length > 0 && (
-        <>
+      {regulars.length > 0 && (
+        <section className="mt-1.5 border-t border-border/40 pt-1">
           <button
             type="button"
-            onClick={() => setShowDone((v) => !v)}
-            aria-expanded={showDone}
-            aria-controls={showDone ? donePanelId : undefined}
-            className="mt-0.5 flex min-h-10 w-full items-center gap-2 rounded-lg px-1 text-left text-[13px] text-muted transition-colors active:bg-surface-2"
+            onClick={() => setShowAllRegulars((v) => !v)}
+            aria-expanded={showAllRegulars}
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left text-[0.8125rem] transition-colors active:bg-surface-2"
           >
-            <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" />
-            <span className="min-w-0 flex-1 truncate" title={doneLabels}>
-              {doneLabels}
+            <span className="min-w-0 flex-1">
+              {regulars.length} of your usual exercises not done yet
             </span>
-            <span className="shrink-0 text-[11px]">{done.length} done</span>
-            <ChevronIcon
-              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${showDone ? 'rotate-90' : ''}`}
-            />
+            <ChevronIcon className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${showAllRegulars ? 'rotate-90' : ''}`} />
           </button>
-          {showDone && (
-            <ul id={donePanelId} className="animate-fade-in">
-              {done.map((g) => (
-                <li key={g.key}>
-                  <GroupRow
-                    group={g}
-                    panelId={`${uid}-${g.key}`}
-                    open={openGroup === g.key}
-                    onToggle={() => toggleGroup(g.key)}
-                    now={now}
-                    byId={byId}
-                    usual={openGroup === g.key ? usual : []}
-                  />
+          {showAllRegulars && (
+            <ul className="animate-fade-in">
+              {regulars.map((u) => (
+                <li key={u.exerciseId}>
+                  <Link
+                    to={paths.exercise(u.exerciseId)}
+                    className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-[0.8125rem] transition-colors active:bg-surface-2"
+                  >
+                    <span className="line-clamp-2 min-w-0 flex-1">{exerciseName(byId, u.exerciseId)}</span>
+                    <span className="shrink-0 text-xs text-muted">{formatAgo(u.lastDoneAt, now)}</span>
+                  </Link>
                 </li>
               ))}
             </ul>
-          )}
-        </>
-      )}
-
-      {regulars.length > 0 && (
-        <section className="mt-2 border-t border-border/40 pt-2">
-          <h3 className="px-1 text-[11px] font-medium text-muted">Regulars not done this week</h3>
-          <ul className="mt-0.5">
-            {regularsShown.map((u) => (
-              <li key={u.exerciseId}>
-                <Link
-                  to={paths.exercise(u.exerciseId)}
-                  className="flex min-h-10 items-center gap-2 rounded-lg px-1 text-[13px] transition-colors active:bg-surface-2"
-                >
-                  <span className="min-w-0 flex-1 truncate">{exerciseName(byId, u.exerciseId)}</span>
-                  <span className="shrink-0 text-[11px] text-muted">{formatAgo(u.lastDoneAt, now)}</span>
-                  <ChevronIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {regulars.length > REGULARS_VISIBLE && (
-            <button
-              type="button"
-              onClick={() => setShowAllRegulars((v) => !v)}
-              aria-expanded={showAllRegulars}
-              className="mt-0.5 min-h-10 w-full rounded-lg px-1 text-left text-[11px] font-medium text-accent transition-colors active:bg-surface-2"
-            >
-              {showAllRegulars ? 'Show less' : `+${regulars.length - REGULARS_VISIBLE} more`}
-            </button>
           )}
         </section>
       )}
@@ -162,102 +111,56 @@ export function CoverageCard() {
   )
 }
 
-function GroupRow({
-  group,
-  panelId,
-  open,
-  onToggle,
-  now,
-  byId,
-  usual,
-}: {
-  group: GroupCoverage
-  panelId: string
-  open: boolean
-  onToggle: () => void
-  now: number
-  byId: Map<string, Exercise>
-  usual: UsualExercise[]
-}) {
-  const untouched = group.status === 'untouched'
-
+function GroupCell({ group, open, panelId, onToggle }: { group: GroupCoverage; open: boolean; panelId: string; onToggle: () => void }) {
   return (
-    <>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        data-coverage-group={group.key}
-        className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-1 text-left transition-colors active:bg-surface-2"
-      >
-        <span className="w-[76px] shrink-0">
-          <span className="block truncate text-[13px] leading-tight font-medium">
-            {group.label}
-          </span>
-          {untouched && (
-            <span className="block truncate text-[10px] leading-tight text-muted">
-              {group.lastTrainedAt ? `last ${formatAgo(group.lastTrainedAt, now)}` : 'never trained'}
-            </span>
-          )}
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-controls={open ? panelId : undefined}
+      data-coverage-group={group.key}
+      className={`flex min-h-11 w-full flex-col justify-center gap-1.5 rounded-lg px-1 text-left transition-colors active:bg-surface-2 ${open ? 'bg-surface-2/60' : ''}`}
+    >
+      <span className="flex w-full items-baseline justify-between gap-2">
+        <span className="truncate text-[0.8125rem] leading-none font-medium">{group.label}</span>
+        <span className="shrink-0 text-xs leading-none text-muted tabular-nums">
+          <span className={group.status === 'done' ? 'font-medium text-accent' : group.sets > 0 ? 'font-medium text-text' : ''}>{formatNumber(group.sets)}</span>/{group.target}
         </span>
-        <span aria-hidden="true" className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-2">
-          <span
-            className={`block h-full rounded-full transition-[width] duration-500 ${
-              group.status === 'done' ? 'bg-accent' : 'bg-accent/80'
-            }`}
-            style={{ width: `${group.ratio * 100}%` }}
-          />
-        </span>
-        <span className="w-[70px] shrink-0 text-right text-[11px] tabular-nums">
-          {untouched ? (
-            <span className="font-medium text-warning">Not yet</span>
-          ) : (
-            <>
-              <span className={group.status === 'done' ? 'text-accent' : 'font-medium text-text'}>
-                {formatNumber(group.sets)}
-              </span>
-              <span className="text-muted"> / {group.target} sets</span>
-            </>
-          )}
-        </span>
-        <ChevronIcon
-          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
-        />
-      </button>
+      </span>
+      <span aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-surface-2">
+        <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${group.ratio * 100}%` }} />
+      </span>
+    </button>
+  )
+}
 
-      {open && (
-        <div id={panelId} className="animate-fade-in px-1 pt-0.5 pb-2 pl-2">
-          {!untouched && group.lastTrainedAt && (
-            <div className="mb-1 text-[11px] text-muted">Last trained {formatAgo(group.lastTrainedAt, now)}</div>
-          )}
-          {usual.length > 0 ? (
-            <ul className="space-y-0.5">
-              {usual.map((u) => (
-                <li key={u.exerciseId}>
-                  <Link
-                    to={paths.exercise(u.exerciseId)}
-                    className="flex min-h-10 items-center gap-2 rounded-lg px-1 text-[13px] transition-colors active:bg-surface-2"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{exerciseName(byId, u.exerciseId)}</span>
-                    {u.doneThisWeek ? (
-                      <span className="flex shrink-0 items-center gap-1 text-[11px] text-accent">
-                        <CheckIcon className="h-3 w-3" />
-                        This week
-                      </span>
-                    ) : (
-                      <span className="shrink-0 text-[11px] text-muted">{formatAgo(u.lastDoneAt, now)}</span>
-                    )}
-                    <ChevronIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-1 py-1.5 text-xs text-muted">No history yet for {group.label.toLowerCase()}.</p>
-          )}
-        </div>
+function GroupPanel({ id, group, now, byId, usual }: { id: string; group: GroupCoverage; now: number; byId: Map<string, Exercise>; usual: UsualExercise[] }) {
+  return (
+    <div id={id} className="mt-1 animate-fade-in rounded-lg bg-surface-2/60 px-2 py-1.5">
+      <div className="px-1 py-1 text-xs text-muted">
+        {group.label} · {group.lastTrainedAt ? `last trained ${formatAgo(group.lastTrainedAt, now)}` : 'never trained'}
+      </div>
+      {usual.length > 0 ? (
+        <ul>
+          {usual.map((u) => (
+            <li key={u.exerciseId}>
+              <Link to={paths.exercise(u.exerciseId)} className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-[0.8125rem] transition-colors active:bg-surface-2">
+                <span className="line-clamp-2 min-w-0 flex-1">{exerciseName(byId, u.exerciseId)}</span>
+                {u.doneThisWeek ? (
+                  <span className="flex shrink-0 items-center gap-1 text-xs text-accent">
+                    <CheckIcon className="h-3 w-3" />
+                    This week
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-xs text-muted">{formatAgo(u.lastDoneAt, now)}</span>
+                )}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-1 pb-1 text-xs text-muted">No history yet for {group.label.toLowerCase()}.</p>
       )}
-    </>
+    </div>
   )
 }

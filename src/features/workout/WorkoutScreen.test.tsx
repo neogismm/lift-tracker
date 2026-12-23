@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { store } from '../../data'
 import { demoData } from '../../data/devSeed'
+import { findActiveWorkout } from '../../domain/history'
 import type { Workout, WorkoutSet } from '../../domain/types'
 import { unitToKg } from '../../domain/units'
 import WorkoutPage from '../../pages/Workout'
@@ -127,7 +128,13 @@ describe('Workout logger', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(saved(w.id).exercises[0].sets[1]).toMatchObject({ done: true, weightKg: lastBench.weightKg, reps: 7 })
 
+    // Finishing early says how much is left first.
+    const left = w.exercises.flatMap((e) => e.sets).length - 2
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    const confirm = screen.getByRole('dialog')
+    expect(within(confirm).getByText(`${left} sets left`)).toBeTruthy()
+    expect(saved(w.id).endedAt).toBeUndefined()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Finish workout' }))
     expect(screen.getByText('Workout complete')).toBeTruthy()
     expect(screen.queryByText('Name this workout')).toBeNull() // routine day names are kept
     const finished = saved(w.id)
@@ -166,6 +173,33 @@ describe('Workout logger', () => {
       [60, 8, true],
       [60, 6, true],
     ])
+  })
+
+  it('asks about unticked sets after asking when a forgotten workout ended', async () => {
+    const lastSet = Date.now() - 3 * 3_600_000
+    const w: Workout = {
+      id: 'live-forgotten',
+      name: 'Push',
+      startedAt: lastSet - 3_600_000,
+      updatedAt: lastSet,
+      exercises: [
+        {
+          id: 'e1',
+          exerciseId: BENCH,
+          sets: [
+            { id: 's1', type: 'working', done: true, weightKg: 60, reps: 8, completedAt: lastSet },
+            { id: 's2', type: 'working', done: false, weightKg: 60, reps: 6 },
+          ],
+        },
+      ],
+    }
+    await replaceWorkouts([w])
+    await open(w.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^At my last set/ }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Log them' }))
+    expect(saved(w.id).endedAt).toBe(lastSet)
+    expect(saved(w.id).exercises[0].sets.map((s) => s.done)).toEqual([true, true])
   })
 
   it('edits in the keypad sheet only change the set when you commit', async () => {
@@ -308,6 +342,53 @@ describe('Workout logger', () => {
     expect(screen.getByRole('heading', { name: 'Upper body' })).toBeTruthy()
   })
 
+  it('repeats a finished workout from its menu, asking first when one is running', async () => {
+    const w = { ...historyWithRowAndBench(), id: 'finished-repeat' }
+    await replaceWorkouts([w, emptyLiveWorkout('running')])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Workout options' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Do this workout again' }))
+    expect(findActiveWorkout(store.getSnapshot().workouts)?.id).toBe('running')
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Discard & start/ })))
+
+    const again = findActiveWorkout(store.getSnapshot().workouts)!
+    expect(again.id).not.toBe('running')
+    expect(again.exercises.map((e) => [e.exerciseId, e.sets.length])).toEqual([
+      [ROW, 2],
+      [BENCH, 1],
+    ])
+    expect(again.exercises.every((e) => e.sets.every((s) => !s.done))).toBe(true)
+    expect(saved(w.id).endedAt).toBe(w.endedAt)
+  })
+
+  it('saves a finished workout as a routine that knows it was done', async () => {
+    const w = { ...historyWithRowAndBench(), id: 'finished-routine' }
+    await replaceWorkouts([w])
+    await open(w.id)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Workout options' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save as routine' }))
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'View routine' })).toBeTruthy()
+    const routine = store.getSnapshot().routines.find((r) => r.name === 'Pull' && r.days.length === 1)!
+    expect(routine.days[0].exercises.map((e) => [e.exerciseId, e.sets])).toEqual([
+      [ROW, 2],
+      [BENCH, 1],
+    ])
+    expect(saved(w.id)).toMatchObject({ routineId: routine.id, routineDayId: routine.days[0].id })
+  })
+
+  it('refuses an impossible value and says why', async () => {
+    const w = startPush()
+    await open(w.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set 1 reps' }))
+    const sheet = screen.getByRole('dialog')
+    press(sheet, '0')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Log set' }))
+    expect(within(sheet).getByRole('alert').textContent).toBe('Enter 1 to 999 reps')
+    expect(saved(w.id).exercises[0].sets[0].done).toBe(false)
+  })
+
   it('shows not found for unknown ids', async () => {
     await open('nope')
     expect(screen.getByText('Workout not found')).toBeTruthy()
@@ -400,7 +481,7 @@ describe('Workout logger', () => {
     await replaceWorkouts([w])
     await open(w.id)
     expect(screen.queryByText('Still to hit this week')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
   })
 
   it('suggests exercises inline from earlier workouts and adds one in a tap', async () => {
@@ -496,7 +577,7 @@ describe('Workout logger', () => {
     expect(date.value).toBe('2026-12-17')
     expect(time.value).toBe('19:16')
     expect(minutes.value).toBe('61')
-    expect(within(sheet).getByText('1h 01m')).toBeTruthy()
+    expect(within(sheet).getByText('1h 1m')).toBeTruthy()
 
     // Changing the date or time keeps how long the workout lasted.
     fireEvent.change(date, { target: { value: '2026-12-16' } })
@@ -509,7 +590,7 @@ describe('Workout logger', () => {
 
     fireEvent.click(within(sheet).getByRole('button', { name: '5 minutes longer' }))
     expect(saved(w.id).endedAt).toBe(new Date(2026, 11, 16, 19, 36).getTime())
-    expect(within(sheet).getByText('1h 06m')).toBeTruthy()
+    expect(within(sheet).getByText('1h 6m')).toBeTruthy()
 
     const input = within(sheet).getByLabelText('Duration in minutes') as HTMLInputElement
     fireEvent.focus(input)

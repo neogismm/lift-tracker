@@ -36,11 +36,11 @@ export function MuscleSetsCard({ data, showTodayLink }: { data: MuscleSets; show
     return (
       <Card className="px-3 py-3">
         <h2 className="px-1 font-semibold">Weekly sets by muscle</h2>
-        <p className="mt-1 px-1 text-[13px] text-muted">
+        <p className="mt-1 px-1 text-[0.8125rem] text-muted">
           Weekly averages show up here after the first full week of training.
         </p>
         {showTodayLink && (
-          <Link to={paths.home()} className="mt-1 block px-1 text-[13px] text-accent">
+          <Link to={paths.home()} className="mt-1 block px-1 text-[0.8125rem] text-accent">
             This week so far is on Today →
           </Link>
         )}
@@ -75,25 +75,25 @@ export function MuscleSetsCard({ data, showTodayLink }: { data: MuscleSets; show
           {data.weeksAveraged === 1 ? 'last week' : `avg of ${data.weeksAveraged} wks`}
         </span>
       </div>
-      <div className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-muted">
+      <div className="mt-1 flex items-center gap-1.5 px-1 text-xs text-muted">
         <span className="inline-block w-4 shrink-0 border-t border-dashed border-muted" />
         {TARGET} sets / week target
       </div>
 
       <div
         aria-hidden="true"
-        className="mt-1.5 grid grid-cols-[80px_1fr_34px_14px] gap-2 px-1 text-[10px] text-muted"
+        className="@container mt-1.5 text-xs text-muted"
       >
-        <span />
-        <span className="relative h-3">
-          <span className="absolute left-0 top-0">0</span>
-          <span className="absolute top-0 -translate-x-1/2" style={{ left: `${(TARGET / max) * 100}%` }}>
-            {TARGET}
+        <div className="grid grid-cols-[5rem_1fr_2.125rem_0.875rem] gap-2 px-1">
+          <span className="relative col-start-2 h-4">
+            <span className="absolute left-0 top-0">0</span>
+            <span className="absolute top-0 -translate-x-1/2" style={{ left: `${(TARGET / max) * 100}%` }}>
+              {TARGET}
+            </span>
+            {/* No room next to the target when the text is large. */}
+            <span className="absolute right-0 top-0 @max-[14rem]:hidden">{formatNumber(max)}</span>
           </span>
-          <span className="absolute right-0 top-0">{formatNumber(max)}</span>
-        </span>
-        <span />
-        <span />
+        </div>
       </div>
 
       <ul>{tracked.map(row)}</ul>
@@ -105,7 +105,7 @@ export function MuscleSetsCard({ data, showTodayLink }: { data: MuscleSets; show
             onClick={() => setShowAll((v) => !v)}
             aria-expanded={showAll}
             aria-controls={showAll ? moreId : undefined}
-            className="mt-0.5 flex min-h-10 w-full flex-wrap items-center gap-x-1 rounded-lg px-1 text-left text-xs text-accent transition-colors active:bg-surface-2"
+            className="mt-0.5 flex min-h-11 w-full flex-wrap items-center gap-x-1 rounded-lg px-1 text-left text-xs text-accent transition-colors active:bg-surface-2"
           >
             {showAll ? 'Show less' : `Show ${UNTRACKED_GROUPS.length} more`}
             {!showAll && (
@@ -116,7 +116,7 @@ export function MuscleSetsCard({ data, showTodayLink }: { data: MuscleSets; show
         </>
       )}
 
-      <p className="mt-2 px-1 text-[11px] text-pretty text-muted">
+      <p className="mt-2 px-1 text-xs text-pretty text-muted">
         Working sets from finished workouts. Secondary muscles count ½.
       </p>
     </Card>
@@ -149,12 +149,12 @@ function MuscleRow({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={`${group.label}, ${formatNumber(group.avgPerWeek, 1)} sets per week average`}
-        className={`grid min-h-10 w-full grid-cols-[80px_1fr_34px_14px] items-center gap-2 px-1 text-left transition-colors ${
+        className={`grid min-h-11 w-full grid-cols-[5rem_1fr_2.125rem_0.875rem] items-center gap-2 px-1 text-left transition-colors ${
           open ? 'rounded-t-lg bg-surface-2' : 'rounded-lg active:bg-surface-2'
         }`}
       >
-        <span className="truncate text-[13px]">{group.label}</span>
-        <span aria-hidden="true" className="relative flex h-10 items-center">
+        <span className="truncate text-[0.8125rem]">{group.label}</span>
+        <span aria-hidden="true" className="relative flex h-11 items-center">
           <span className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
             <span
               className={`block h-full rounded-full ${atTarget ? 'bg-accent' : 'bg-accent/40'}`}
@@ -167,7 +167,7 @@ function MuscleRow({
           />
         </span>
         <span
-          className={`text-right text-[13px] tabular-nums ${
+          className={`text-right text-[0.8125rem] tabular-nums ${
             atTarget ? 'font-semibold text-text' : 'font-medium text-muted'
           }`}
         >
@@ -206,7 +206,7 @@ function MuscleDetail({ id, group, weekStarts }: { id: string; group: MuscleGrou
           ))}
         </div>
       </div>
-      <div aria-hidden="true" className="relative mt-1 h-3 text-[9px] leading-3 text-muted">
+      <div aria-hidden="true" className="relative mt-1 h-3 text-xs leading-3 text-muted">
         {weekStarts[0] != null && <span className="absolute left-0">{formatShortDate(weekStarts[0], false)}</span>}
         {middle != null && weekStarts[middle] != null && (
           <span
@@ -218,7 +218,7 @@ function MuscleDetail({ id, group, weekStarts }: { id: string; group: MuscleGrou
         )}
         <span className="absolute right-0">Now</span>
       </div>
-      <p data-muscle-detail={group.key} className="mt-1.5 text-[11px] text-muted">
+      <p data-muscle-detail={group.key} className="mt-1.5 text-xs text-muted">
         Trained{' '}
         <b className="font-semibold text-text">
           {stats.trainedWeeks} of {stats.weeks}

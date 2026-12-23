@@ -19,7 +19,7 @@ export function BarbellDiagram({ plates, maxPlate, unit }: { plates: number[]; m
   const max = maxPlate > 0 ? maxPlate : 1
   const measured = plates.map((plate) => {
     const ratio = Math.min(1, Math.max(0.05, plate / max))
-    return { plate, width: 11 + 14 * ratio, height: 26 + 56 * ratio }
+    return { plate, width: 15 + 11 * ratio, height: 26 + 56 * ratio }
   })
   const drawn = measured.map((plate, i) => ({
     ...plate,
@@ -46,7 +46,7 @@ export function BarbellDiagram({ plates, maxPlate, unit }: { plates: number[]; m
             transform={`rotate(-90 ${px + width / 2} ${MID_Y})`}
             textAnchor="middle"
             dominantBaseline="central"
-            className="fill-bg text-[9px] font-semibold"
+            className="fill-bg text-[12px] font-semibold"
           >
             {formatNumber(plate)}
           </text>
@@ -54,7 +54,7 @@ export function BarbellDiagram({ plates, maxPlate, unit }: { plates: number[]; m
       ))}
 
       {plates.length === 0 && (
-        <text x={BAR_END_X + 20} y={MID_Y} dominantBaseline="central" className="fill-muted text-[10px]">
+        <text x={BAR_END_X + 20} y={MID_Y} dominantBaseline="central" className="fill-muted text-[12px]">
           empty bar
         </text>
       )}

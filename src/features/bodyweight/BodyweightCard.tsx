@@ -45,7 +45,7 @@ export function BodyweightTodayRow({ now }: { now: number }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-xs text-muted">Bodyweight</span>
-          <span className="block truncate">
+          <span className="block">
             <span className="font-semibold tabular-nums">
               {formatBodyweight(latest.weightKg, unit)} <span className="text-xs font-normal text-muted">{unit}</span>
             </span>
@@ -112,12 +112,12 @@ export function BodyweightSummaryCard({
         <ChevronIcon />
       </div>
       <div className="mt-1 flex items-end justify-between gap-4">
-        <div className="min-w-0">
+        <div className="shrink-0">
           <div className="text-2xl font-semibold tabular-nums">
             {formatBodyweight(latest.weightKg, unit)}
             <span className="ml-1 text-sm font-normal text-muted">{unit}</span>
           </div>
-          <div className="truncate text-xs text-muted">
+          <div className="text-xs text-muted">
             {delta == null ? (
               relativeDayLabel(latest.date, now)
             ) : (
@@ -130,7 +130,7 @@ export function BodyweightSummaryCard({
             )}
           </div>
         </div>
-        <Sparkline points={points} className="mb-1 h-10 w-32 shrink-0 text-accent" />
+        <Sparkline points={points} className="mb-1 h-10 w-32 min-w-0 text-accent" />
       </div>
     </Link>
   )

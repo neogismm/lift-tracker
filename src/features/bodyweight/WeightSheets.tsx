@@ -2,6 +2,8 @@
 // Nothing is written until Save; dismissing a sheet leaves the data untouched.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Keypad, type KeypadKey } from '../../components/Keypad'
+import { keepKeysOnSheet } from '../../components/keepKeys'
+import { onRadioKeyDown, radioTabIndex } from '../../components/radioKeys'
 import { Sheet } from '../../components/ui'
 import { store, useBodyweight, useSettings } from '../../data/hooks'
 import { bodyweightIdFor } from '../../data/store'
@@ -89,18 +91,18 @@ function LogWeightBody({ entry, onDone }: { entry?: BodyweightEntry; onDone: () 
   return (
     <div className="flex flex-col gap-3 px-4 pt-3 pb-4">
       {entry ? (
-        <div className="text-[13px] font-medium">{relativeDayLabel(entry.date, now)}</div>
+        <div className="text-[0.8125rem] font-medium">{relativeDayLabel(entry.date, now)}</div>
       ) : (
-        <div role="radiogroup" aria-label="Day" className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1">
-          <DayChip on={date === today} onClick={() => pickDate(today)}>
+        <div role="radiogroup" aria-label="Day" onKeyDown={onRadioKeyDown} className="grid grid-cols-[repeat(3,minmax(min-content,1fr))] gap-1 rounded-xl bg-surface-2 p-1">
+          <DayChip on={date === today} focusable={date !== yesterday} onClick={() => pickDate(today)}>
             Today
           </DayChip>
-          <DayChip on={date === yesterday} onClick={() => pickDate(yesterday)}>
+          <DayChip on={date === yesterday} focusable={date === yesterday} onClick={() => pickDate(yesterday)}>
             Yesterday
           </DayChip>
           {/* A transparent native date input over the chip opens the system picker. */}
           <label
-            className={`relative flex h-9 items-center justify-center gap-1 overflow-hidden rounded-lg text-xs font-semibold transition-colors ${
+            className={`relative flex h-11 items-center justify-center gap-1 overflow-hidden rounded-lg text-xs font-semibold transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-accent ${
               otherDay ? 'bg-accent text-accent-ink' : 'text-muted active:bg-border/60'
             }`}
           >
@@ -131,6 +133,7 @@ function LogWeightBody({ entry, onDone }: { entry?: BodyweightEntry; onDone: () 
         value={value}
         onEdit={(update) => {
           setError(null)
+          setConfirmDelete(false)
           setValue(update)
         }}
         hint={hint}
@@ -142,7 +145,7 @@ function LogWeightBody({ entry, onDone }: { entry?: BodyweightEntry; onDone: () 
         <div className="grid grid-cols-[1fr_1.4fr] gap-2">
           <button
             type="button"
-            className={`h-13 rounded-2xl text-[15px] font-semibold transition-colors ${
+            className={`h-13 rounded-2xl text-[0.9375rem] font-semibold transition-colors ${
               confirmDelete ? 'bg-danger text-bg' : 'bg-surface-2 text-danger active:bg-danger/15'
             }`}
             onClick={remove}
@@ -161,14 +164,27 @@ function LogWeightBody({ entry, onDone }: { entry?: BodyweightEntry; onDone: () 
   )
 }
 
-function DayChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+function DayChip({
+  on,
+  focusable,
+  onClick,
+  children,
+}: {
+  on: boolean
+  /** The group's Tab stop. */
+  focusable: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
   return (
     <button
       type="button"
       role="radio"
       aria-checked={on}
+      tabIndex={radioTabIndex(focusable)}
+      onMouseDown={keepKeysOnSheet}
       onClick={onClick}
-      className={`h-9 rounded-lg text-xs font-semibold transition-colors ${on ? 'bg-accent text-accent-ink' : 'text-muted active:bg-border/60'}`}
+      className={`h-11 rounded-lg text-xs font-semibold transition-colors ${on ? 'bg-accent text-accent-ink' : 'text-muted active:bg-border/60'}`}
     >
       {children}
     </button>
@@ -177,15 +193,24 @@ function DayChip({ on, onClick, children }: { on: boolean; onClick: () => void; 
 
 // ---------- goal ----------
 
-export function GoalSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function GoalSheet({
+  open,
+  onClose,
+  onRemoved,
+}: {
+  open: boolean
+  onClose: () => void
+  /** The goal was removed; offer to put it back. */
+  onRemoved: (goalKg: number) => void
+}) {
   return (
     <Sheet open={open} onClose={onClose} title="Goal weight">
-      {open && <GoalBody onDone={onClose} />}
+      {open && <GoalBody onDone={onClose} onRemoved={onRemoved} />}
     </Sheet>
   )
 }
 
-function GoalBody({ onDone }: { onDone: () => void }) {
+function GoalBody({ onDone, onRemoved }: { onDone: () => void; onRemoved: (goalKg: number) => void }) {
   const { unit, bodyweightGoalKg: goal } = useSettings()
   const latest = latestEntry(useBodyweight())
   const [value, setValue] = useState<FieldText>(() => ({ text: toText(goal ?? latest?.weightKg, unit), fresh: true }))
@@ -216,10 +241,11 @@ function GoalBody({ onDone }: { onDone: () => void }) {
         <div className="grid grid-cols-[1fr_1.4fr] gap-2">
           <button
             type="button"
-            className="h-13 rounded-2xl bg-surface-2 text-[15px] font-semibold active:bg-border"
+            className="h-13 rounded-2xl bg-surface-2 text-[0.9375rem] font-semibold active:bg-border"
             onClick={() => {
               store.updateSettings({ bodyweightGoalKg: undefined })
               onDone()
+              onRemoved(goal)
             }}
           >
             Remove goal
@@ -275,11 +301,12 @@ function WeightPad({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
+      const target = e.target instanceof HTMLElement ? e.target : null
+      if (target?.closest('input, textarea')) return
       if (/^[0-9]$/.test(e.key)) pressRef.current(e.key as KeypadKey)
       else if (e.key === '.' || e.key === ',') pressRef.current('.')
       else if (e.key === 'Backspace') pressRef.current('del')
-      else if (e.key === 'Enter') submitRef.current()
+      else if (e.key === 'Enter' && !target?.closest('button')) submitRef.current()
       else return
       e.preventDefault()
     }
@@ -288,21 +315,21 @@ function WeightPad({
   }, [])
 
   return (
-    <>
+    <div className="contents" onMouseDown={keepKeysOnSheet}>
       <div
         className={`rounded-2xl border-[1.5px] px-4 pt-2.5 pb-3 transition-colors ${
           error ? 'border-danger bg-danger/10' : 'border-accent bg-accent/[0.06]'
         }`}
       >
-        <div className="text-[10.5px] font-semibold tracking-[0.07em] text-muted uppercase">{label}</div>
-        <div className="flex h-14 items-center text-[44px] leading-none font-bold tracking-[-0.03em] tabular-nums" aria-live="polite">
+        <div className="text-xs font-semibold tracking-[0.07em] text-muted uppercase">{label}</div>
+        <div className="flex h-14 items-center text-[2.75rem] leading-none font-bold tracking-[-0.03em] tabular-nums" aria-live="polite">
           <span className={value.fresh && value.text ? '-mx-1 rounded-md bg-accent/25 px-1' : value.text ? '' : 'text-muted/50'}>
             {value.text || '0'}
           </span>
           {!value.fresh && <span aria-hidden className="ml-0.5 h-10 w-0.5 animate-pulse rounded-full bg-accent" />}
           <span className="ml-2 text-xl font-semibold tracking-normal text-muted">{unit}</span>
         </div>
-        <div role={error ? 'alert' : undefined} className={`truncate text-xs ${error ? 'text-danger' : 'text-muted'}`}>
+        <div role={error ? 'alert' : undefined} className={`line-clamp-2 text-xs ${error ? 'text-danger' : 'text-muted'}`}>
           {error ?? hint}
         </div>
       </div>
@@ -317,7 +344,7 @@ function WeightPad({
       </div>
 
       <Keypad onKey={press} extraKey="." />
-    </>
+    </div>
   )
 }
 
@@ -326,7 +353,7 @@ function PadButton({ label, onClick, children }: { label: string; onClick: () =>
     <button
       type="button"
       aria-label={label}
-      className="h-11 rounded-xl bg-surface-2 text-[15px] font-semibold tabular-nums active:bg-border"
+      className="h-11 rounded-xl bg-surface-2 text-[0.9375rem] font-semibold tabular-nums active:bg-border"
       onClick={onClick}
     >
       {children}

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { EmptyState, Page, PageHeader, Spinner } from '../components/ui'
-import { useBodyweight, useExercises, useSettings, useWorkouts } from '../data/hooks'
+import { useExercises, useSettings, useWorkouts } from '../data/hooks'
 import {
   muscleGroupSets,
   rangeWeeks,
@@ -11,10 +11,12 @@ import {
   weeklyWorkoutCounts,
   type ProgressRange,
 } from '../domain/analytics'
-import { DEFAULT_WEEKLY_TARGET, weeklyStreak } from '../domain/streak'
+import { weeklyStreak } from '../domain/streak'
 import { BodyweightSummaryCard } from '../features/bodyweight/BodyweightCard'
 import { LogWeightSheet } from '../features/bodyweight/WeightSheets'
 import { RangePicker } from '../features/progress/RangePicker'
+import { weeklyTargetOf } from '../features/today/summary'
+import { useToday } from '../features/today/useNow'
 import { paths } from '../paths'
 
 // Recharts is heavy; load the charts only when the Progress tab is opened.
@@ -28,20 +30,22 @@ export default function Progress() {
   const workouts = useWorkouts()
   const { byId } = useExercises()
   const settings = useSettings()
-  const [now] = useState(() => Date.now())
+  const now = useToday()
   const [range, setRange] = useState<ProgressRange>('12W')
 
   const finished = useMemo(() => workouts.filter((w) => w.endedAt != null), [workouts])
-  const target = settings.weeklyTarget ?? DEFAULT_WEEKLY_TARGET
-  const streak = useMemo(() => weeklyStreak(workouts, target, now), [workouts, target, now])
+  const target = weeklyTargetOf(settings)
+  const { pastWeeklyTargets } = settings
+  const streak = useMemo(
+    () => weeklyStreak(workouts, target, now, pastWeeklyTargets),
+    [workouts, target, now, pastWeeklyTargets],
+  )
   const weeks = useMemo(() => weeklyWorkoutCounts(workouts, range, now), [workouts, range, now])
   const muscleSets = useMemo(() => muscleGroupSets(workouts, byId, range, now), [workouts, byId, range, now])
   const volume = useMemo(() => weeklyVolume(workouts, byId, range, now), [workouts, byId, range, now])
   const lifts = useMemo(() => topLifts(workouts, byId, range, now), [workouts, byId, range, now])
   const prRows = useMemo(() => recentPRs(workouts, byId), [workouts, byId])
   const workoutsById = useMemo(() => new Map(workouts.map((w) => [w.id, w])), [workouts])
-  // Someone tracking bodyweight sees it first; otherwise its "start logging" card waits at the bottom.
-  const tracksBodyweight = useBodyweight().length > 0
   const [logOpen, setLogOpen] = useState(false)
   const bodyweight = (
     <BodyweightSummaryCard days={rangeWeeks(range) * 7} periodLabel={PERIOD_LABEL[range]} now={now} onLog={() => setLogOpen(true)} />
@@ -72,7 +76,6 @@ export default function Progress() {
       <PageHeader title="Progress" />
       <Page className="space-y-5">
         <RangePicker value={range} onChange={setRange} />
-        {tracksBodyweight && bodyweight}
         <Suspense fallback={<Spinner />}>
           <ProgressSections
             weeks={weeks}
@@ -87,7 +90,7 @@ export default function Progress() {
             unit={settings.unit}
           />
         </Suspense>
-        {!tracksBodyweight && bodyweight}
+        {bodyweight}
       </Page>
       {logSheet}
     </>

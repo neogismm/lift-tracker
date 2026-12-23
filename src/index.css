@@ -10,6 +10,8 @@
   --color-surface: #131316;
   --color-surface-2: #1f1f23;
   --color-border: #3d3d45;
+  /* Outline of anything you can type in or tap to choose, and chart lines: 3:1 or more on every surface. */
+  --color-field: #6b6b75;
   --color-text: #fafafa;
   --color-muted: #a1a1aa;
   --color-accent: #a3e635;
@@ -212,6 +214,16 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 20%, transparent);
   }
 
+  /* Charts take focus on a tap too, and the browser's own white box showed; keep a ring for the keyboard. */
+  .recharts-wrapper :focus {
+    outline: none;
+  }
+  .recharts-surface:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+
   /* iOS gives native date/time fields an intrinsic minimum width, content-box sizing and a centred
      value; appearance: none restores the box above, and the value pseudo-element needs its own reset. */
   .date-time-input {
@@ -261,7 +273,7 @@ body {
 input,
 select,
 textarea {
-  font-size: 16px;
+  font-size: max(16px, 1rem);
 }
 
 /* Numeric fields switch to tabular figures so values don't jitter while typing or stepping. */
@@ -301,11 +313,34 @@ input[type='number'] {
   }
 }
 
+/* These win over `pb-*` / `pt-*` classes. For both, use `pb-[calc(env(safe-area-inset-bottom)+…)]`. */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
 .pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+
+@utility stat-grid {
+  /* Three figures in a row; with a large text size they wrap instead of being cut off. */
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr));
+}
+
+/* A control that looks smaller than a fingertip: at least 44 × 44 px around its middle reacts to taps.
+   Not with overflow: hidden, which would clip it. */
+@utility tap-area {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+    transform: translate(-50%, -50%);
+  }
 }
 
 /* --- On-screen keyboard (see src/components/useVisualViewport.ts) ---
@@ -329,10 +364,16 @@ html[data-keyboard='open'] .sheet-panel {
   }
 }
 
-/* Undo toast rides above the keyboard instead of sitting behind it. */
+/* Undo toast rides above the keyboard and the tab bar instead of covering them. */
 .undo-toast {
   bottom: var(--kb, 0px);
   padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
+}
+html:has([data-tab-bar]) .undo-toast {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
+}
+html:has([data-tab-bar='tall']) .undo-toast {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 7.5rem);
 }
 html[data-keyboard='open'] .undo-toast {
   padding-bottom: 1rem;

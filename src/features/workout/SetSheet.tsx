@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Keypad } from '../../components/Keypad'
+import { keepKeysOnSheet } from '../../components/keepKeys'
+import { onRadioKeyDown, radioTabIndex } from '../../components/radioKeys'
 import type { Exercise, PlateConfig, SetType, Unit, WorkoutSet } from '../../domain/types'
 import { formatNumber } from '../../domain/units'
 import { supportsPlates } from '../workout-tools'
 import { loadPlates } from '../workout-tools/plates'
 import { commitText, fieldRules, pressKey, stepSize, stepText, toText, toggleSign, type FieldText, type Key } from './keypad'
-import { FIELDS, SET_TYPE_LABEL, SET_TYPES, parseDecimal, type ValueField } from './logic'
+import { FIELDS, REQUIRED, SET_TYPE_LABEL, SET_TYPES, fieldProblem, parseDecimal, type ValueField } from './logic'
 
 const RPE_GRID: (number | null)[] = [null, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]
 const TYPE_SHORT: Record<SetType, string> = { warmup: 'Warm-up', working: 'Working', drop: 'Drop', failure: 'Failure' }
@@ -30,9 +32,9 @@ export interface SetSheetProps {
   /** Live workout (offers "Mark not done" for logged sets). */
   live: boolean
   initialField?: ValueField
-  /** Log an unlogged set. Returns the field still missing, if any (the sheet stays open). */
+  /** Log an unlogged set. Returns the field that is missing or invalid, if any (the sheet stays open). */
   onLog: (patch: SetPatch) => ValueField | undefined
-  /** Save changes to a logged set. Returns the field still missing, if any. */
+  /** Save changes to a logged set. Returns the field that is missing or invalid, if any. */
   onSave: (patch: SetPatch) => ValueField | undefined
   onUnlog: () => void
   onDelete: () => void
@@ -55,12 +57,12 @@ export function SetSheet(props: SetSheetProps) {
   const [type, setType] = useState<SetType>(set.type)
   const [rpe, setRpe] = useState<number | undefined>(set.rpe)
   const [rpeMode, setRpeMode] = useState(false)
-  const [missing, setMissing] = useState<ValueField | null>(null)
+  const [problem, setProblem] = useState<{ field: ValueField; text: string } | null>(null)
 
   const rules = fieldRules(active, kind)
 
   const edit = (fn: (v: FieldText) => FieldText) => {
-    setMissing(null)
+    setProblem(null)
     setTexts((t) => ({ ...t, [active]: fn(t[active]) }))
   }
   const press = (key: Key) => edit((v) => pressKey(v, key, rules))
@@ -71,13 +73,16 @@ export function SetSheet(props: SetSheetProps) {
     setTexts((t) => ({ ...t, [f]: { ...t[f], fresh: true } }))
   }
 
-  /** Values from the tiles; null = a tile holds something that isn't a valid number. */
+  const valueOf = (f: ValueField) => commitText(f, texts[f].text, unit, fieldRules(f, kind))
+
+  /** Values from the tiles, or the first field that doesn't hold a valid number. */
   const collect = (): SetPatch | ValueField => {
     const patch: SetPatch = { type, rpe }
     for (const f of fields) {
-      const v = commitText(f, texts[f].text, unit, fieldRules(f, kind))
+      const v = valueOf(f)
       if (v === null) return f
-      patch[f] = v
+      // Zero means "not recorded" for a value the set can do without (the time of a run).
+      patch[f] = v === 0 && f !== 'weightKg' && !REQUIRED[kind].includes(f) ? undefined : v
     }
     return patch
   }
@@ -86,30 +91,28 @@ export function SetSheet(props: SetSheetProps) {
     const patch = collect()
     const result = typeof patch === 'string' ? patch : logged ? props.onSave(patch) : props.onLog(patch)
     if (result) {
-      setMissing(result)
+      setProblem({ field: result, text: fieldProblem(result, valueOf(result), unit) })
       focusField(result)
     }
   }
 
-  // Hardware keyboard (desktop / iPad): digits, ".", ":", Backspace, Tab, Enter.
+  // Hardware keyboard (desktop / iPad): digits, ".", ":", Backspace; Enter logs, unless a control has focus.
   const commitRef = useRef(commit)
   const keyRef = useRef(press)
-  const tabRef = useRef(() => focusField(fields[(fields.indexOf(active) + 1) % fields.length]))
   useEffect(() => {
     commitRef.current = commit
     keyRef.current = press
-    tabRef.current = () => focusField(fields[(fields.indexOf(active) + 1) % fields.length])
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
+      const target = e.target instanceof HTMLElement ? e.target : null
+      if (target?.closest('input, textarea')) return
       if (/^[0-9]$/.test(e.key)) keyRef.current(e.key as Key)
       else if (e.key === '.' || e.key === ',') keyRef.current('.')
       else if (e.key === ':') keyRef.current(':')
       else if (e.key === 'Backspace') keyRef.current('del')
-      else if (e.key === 'Tab') tabRef.current()
-      else if (e.key === 'Enter') commitRef.current()
+      else if (e.key === 'Enter' && !target?.closest('button:not([data-value-tile])')) commitRef.current()
       else return
       e.preventDefault()
     }
@@ -123,9 +126,9 @@ export function SetSheet(props: SetSheetProps) {
   const extraKey: Key | null = rules.decimal ? '.' : rules.time ? ':' : null
 
   return (
-    <div className="flex flex-col gap-3 px-4 pt-3 pb-4">
+    <div className="flex flex-col gap-3 px-4 pt-3 pb-4" onMouseDown={keepKeysOnSheet}>
       <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1 text-[13px] text-muted">
+        <div className="min-w-0 flex-1 text-[0.8125rem] text-muted">
           <span className="font-medium text-text">{props.heading}</span>
           {props.targetText && ` · ${props.targetText}`}
           {logged && ' · logged'}
@@ -133,60 +136,73 @@ export function SetSheet(props: SetSheetProps) {
         <button
           type="button"
           aria-label="Delete set"
-          className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-danger/80 active:bg-danger/15"
+          className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-danger/80 active:bg-danger/15"
           onClick={props.onDelete}
         >
           <TrashIcon />
         </button>
       </div>
 
-      <div role="radiogroup" aria-label="Set type" className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1">
-        {SET_TYPES.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="radio"
-            aria-checked={type === t}
-            aria-label={SET_TYPE_LABEL[t]}
-            className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
-              type === t ? TYPE_ON[t] : 'text-muted active:bg-border/60'
-            }`}
-            onClick={() => setType(t)}
-          >
-            {TYPE_SHORT[t]}
-          </button>
-        ))}
+      <div className="@container">
+        <div role="radiogroup" aria-label="Set type" onKeyDown={onRadioKeyDown} className="grid grid-cols-4 gap-1.5 rounded-xl bg-surface-2 p-1 @max-[17rem]:grid-cols-2">
+          {SET_TYPES.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="radio"
+              aria-checked={type === t}
+              tabIndex={radioTabIndex(type === t)}
+              aria-label={SET_TYPE_LABEL[t]}
+              className={`h-11 rounded-lg text-sm font-semibold transition-colors ${
+                type === t ? TYPE_ON[t] : 'text-muted active:bg-border/60'
+              }`}
+              onClick={() => setType(t)}
+            >
+              {TYPE_SHORT[t]}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        {fields.map((f) => {
-          const on = f === active && !rpeMode
-          const t = texts[f]
-          const label = tileLabel(f, kind, unit, exercise.perHand)
-          const last = previous?.[f]
-          return (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={on}
-              aria-label={`${label}: ${t.text || 'empty'}`}
-              className={`flex min-w-0 flex-col items-start rounded-2xl border-[1.5px] px-3 pt-2 pb-2.5 text-left transition-colors ${
-                missing === f ? 'border-danger bg-danger/10' : on ? 'border-accent bg-accent/[0.06]' : 'border-transparent bg-surface-2'
-              }`}
-              onClick={() => focusField(f)}
-            >
-              <span className="text-[10.5px] font-semibold tracking-[0.07em] text-muted uppercase">{label}</span>
-              <span className="flex h-10 items-center text-[34px] leading-none font-bold tracking-[-0.03em] tabular-nums">
-                <span className={on && t.fresh && t.text ? 'rounded-md bg-accent/25 px-0.5 -mx-0.5' : t.text ? '' : 'text-muted/50'}>
-                  {t.text || '0'}
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-2">
+          {fields.map((f) => {
+            const on = f === active && !rpeMode
+            const t = texts[f]
+            const label = tileLabel(f, kind, unit, exercise.perHand)
+            const last = previous?.[f]
+            return (
+              <button
+                key={f}
+                type="button"
+                data-value-tile=""
+                aria-pressed={on}
+                aria-label={`${label}: ${t.text || 'empty'}`}
+                className={`flex min-w-0 flex-col items-start rounded-2xl border-[1.5px] px-3 pt-2 pb-2.5 text-left transition-colors ${
+                  problem?.field === f ? 'border-danger bg-danger/10' : on ? 'border-accent bg-accent/[0.06]' : 'border-transparent bg-surface-2'
+                }`}
+                onClick={() => focusField(f)}
+                onFocus={() => focusField(f)}
+              >
+                <span className="text-xs font-semibold tracking-[0.07em] text-muted uppercase">{label}</span>
+                <span className="flex h-10 items-center text-[min(2.125rem,13cqw)] leading-none font-bold tracking-[-0.03em] tabular-nums">
+                  <span className={on && t.fresh && t.text ? 'rounded-md bg-accent/25 px-0.5 -mx-0.5' : t.text ? '' : 'text-muted/50'}>
+                    {t.text || '0'}
+                  </span>
+                  {on && !t.fresh && <span aria-hidden className="ml-0.5 h-8 w-0.5 animate-pulse rounded-full bg-accent" />}
                 </span>
-                {on && !t.fresh && <span aria-hidden className="ml-0.5 h-8 w-0.5 animate-pulse rounded-full bg-accent" />}
-              </span>
-              <span className="truncate text-[11.5px] text-muted">{last != null ? `Last ${toText(f, last, unit)}` : 'No history'}</span>
-            </button>
-          )
-        })}
+                <span className="truncate text-xs text-muted">{last != null ? `Last ${toText(f, last, unit)}` : 'No history'}</span>
+              </button>
+            )
+          })}
+        </div>
       </div>
+
+      {problem && (
+        <p role="alert" className="px-1 text-[0.8125rem] font-medium text-danger">
+          {problem.text}
+        </p>
+      )}
 
       {plates}
 
@@ -215,24 +231,27 @@ export function SetSheet(props: SetSheetProps) {
       </div>
 
       {rpeMode ? (
-        <div role="group" aria-label="RPE" className="grid grid-cols-5 gap-1.5">
-          {RPE_GRID.map((r) => (
-            <button
-              key={r ?? 'none'}
-              type="button"
-              aria-pressed={rpe === (r ?? undefined)}
-              className={`h-12 rounded-xl text-lg font-semibold tabular-nums ${
-                rpe === (r ?? undefined) ? 'bg-warning text-bg' : 'bg-surface-2/70 active:bg-border'
-              }`}
-              onClick={() => {
-                setRpe(r ?? undefined)
-                setRpeMode(false)
-              }}
-            >
-              {r == null ? '–' : formatNumber(r)}
-            </button>
-          ))}
-        </div>
+        <>
+          <p className="px-1 text-[0.8125rem] text-muted">How hard was it? 10 = no reps left, 8 = two more possible.</p>
+          <div role="group" aria-label="RPE" className="grid grid-cols-5 gap-1.5">
+            {RPE_GRID.map((r) => (
+              <button
+                key={r ?? 'none'}
+                type="button"
+                aria-pressed={rpe === (r ?? undefined)}
+                className={`h-12 rounded-xl text-lg font-semibold tabular-nums ${
+                  rpe === (r ?? undefined) ? 'bg-warning text-bg' : 'bg-surface-2/70 active:bg-border'
+                }`}
+                onClick={() => {
+                  setRpe(r ?? undefined)
+                  setRpeMode(false)
+                }}
+              >
+                {r == null ? '–' : formatNumber(r)}
+              </button>
+            ))}
+          </div>
+        </>
       ) : (
         <Keypad onKey={press} extraKey={extraKey} />
       )}
@@ -240,7 +259,7 @@ export function SetSheet(props: SetSheetProps) {
       {logged ? (
         <div className={`grid gap-2 ${live ? 'grid-cols-[1fr_1.4fr]' : 'grid-cols-1'}`}>
           {live && (
-            <button type="button" className="h-13 rounded-2xl bg-surface-2 text-[15px] font-semibold active:bg-border" onClick={props.onUnlog}>
+            <button type="button" className="h-13 rounded-2xl bg-surface-2 text-[0.9375rem] font-semibold active:bg-border" onClick={props.onUnlog}>
               Mark not done
             </button>
           )}
@@ -252,8 +271,9 @@ export function SetSheet(props: SetSheetProps) {
           <CheckIcon />
         </PrimaryButton>
       )}
+      {/* Reads typed digits back: the keypad's own buttons only say which key was pressed. */}
       <span className="sr-only" aria-live="polite">
-        {missing ? `${tileLabel(missing, kind, unit, exercise.perHand)} is needed` : ''}
+        {`${tileLabel(active, kind, unit, exercise.perHand)} ${texts[active].text || 'empty'}`}
       </span>
     </div>
   )
@@ -316,7 +336,7 @@ function PadButton({ label, onClick, disabled, children }: { label: string; onCl
       type="button"
       aria-label={label}
       disabled={disabled}
-      className="h-11 rounded-xl bg-surface-2 text-[15px] font-semibold tabular-nums active:bg-border disabled:opacity-40"
+      className="h-11 rounded-xl bg-surface-2 text-[0.9375rem] font-semibold tabular-nums active:bg-border disabled:opacity-40"
       onClick={onClick}
     >
       {children}

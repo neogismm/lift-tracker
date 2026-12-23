@@ -1,8 +1,10 @@
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useActiveWorkout, useData } from '../data/hooks'
 import { socialEnabled, useIncomingRequestCount } from '../data/social'
+import { RestAlert } from '../features/workout/RestAlert'
 import { paths } from '../paths'
 import { ActiveWorkoutBar } from './ActiveWorkoutBar'
+import { BackClosesSheet } from './BackClosesSheet'
 import { Spinner } from './ui'
 
 const icon = (d: string) => (
@@ -39,8 +41,11 @@ export function Layout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
+      <ScrollRestoration />
+      <BackClosesSheet />
+      <RestAlert />
       {/* Leave room for the tab bar, plus the in-progress bar when it shows above the tabs. */}
-      <div className={`flex-1 ${hideNav ? '' : active ? 'pb-36' : 'pb-20'}`}>
+      <div className={`flex-1 ${hideNav ? '' : active && pathname !== paths.home() ? 'pb-36' : 'pb-20'}`}>
         {ready ? (
           // Keyed by path so each screen fades in on navigation.
           <div key={pathname} className="animate-page">
@@ -52,8 +57,8 @@ export function Layout() {
       </div>
       {!hideNav && (
         // Hidden while the on-screen keyboard is open, where it would float over it (data-keyboard is on <html>).
-        <nav className="pb-safe glass glass-bg-95 fixed inset-x-0 bottom-0 z-20 border-t border-border/60 [html[data-keyboard=open]_&]:hidden">
-          <ActiveWorkoutBar />
+        <nav data-tab-bar={active && pathname !== paths.home() ? 'tall' : ''} className="pb-safe glass glass-bg-95 fixed inset-x-0 bottom-0 z-20 border-t border-border/60 [html[data-keyboard=open]_&]:hidden">
+          {pathname !== paths.home() && <ActiveWorkoutBar />}
           <div className={`mx-auto grid max-w-2xl ${NAV.length > 5 ? 'grid-cols-6' : 'grid-cols-5'}`}>
             {NAV.map((n) => (
               <NavLink
@@ -61,7 +66,7 @@ export function Layout() {
                 to={n.to}
                 end={n.to === '/'}
                 className={({ isActive }) =>
-                  `group flex flex-col items-center gap-0.5 py-2 text-[11px] transition-colors duration-200 ${isActive ? 'text-accent' : 'text-muted active:text-text'}`
+                  `group flex flex-col items-center gap-0.5 py-2 text-[length:max(12px,min(0.75rem,3.4vw))] transition-colors duration-200 ${isActive ? 'text-accent' : 'text-muted active:text-text'}`
                 }
               >
                 <span className="relative transition-transform duration-150 group-active:scale-90">

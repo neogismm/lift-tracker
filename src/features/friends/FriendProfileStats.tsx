@@ -18,7 +18,7 @@ export function FriendProfileStats({ workouts, now }: { workouts: Workout[]; now
   }, [workouts, now])
 
   return (
-    <Card className="grid grid-cols-3 gap-2 p-3 text-center">
+    <Card className="stat-grid p-3 text-center">
       <Stat label="Workouts" value={String(total)} />
       <Stat label="Last 30 days" value={String(last30)} />
       <Stat label="Week streak" value={String(streak.current)} />
@@ -30,7 +30,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-surface-2/60 px-2 py-1.5">
       <div className="text-lg font-semibold tabular-nums">{value}</div>
-      <div className="text-[11px] text-muted">{label}</div>
+      <div className="text-xs text-muted">{label}</div>
     </div>
   )
 }

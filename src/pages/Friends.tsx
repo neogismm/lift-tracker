@@ -26,7 +26,7 @@ export default function Friends() {
   function setTab(next: Tab) {
     const p = new URLSearchParams(params)
     p.set('tab', next)
-    setParams(p, { replace: true })
+    setParams(p, { replace: true, preventScrollReset: true })
   }
 
   if (!socialEnabled) {

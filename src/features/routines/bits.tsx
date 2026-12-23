@@ -1,5 +1,5 @@
 // Small UI pieces used only by the routine screens.
-import type { ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Button, Sheet } from '../../components/ui'
 
 const ICON_PATHS = {
@@ -31,7 +31,21 @@ export function Icon({ name, size = 20, className = '' }: { name: keyof typeof I
   )
 }
 
-/** Square 40px icon button. */
+/** Drags its row. For pointers only: with a keyboard or screen reader, use the Move buttons. */
+export function DragHandle({ onDragStart }: { onDragStart: (event: ReactPointerEvent<HTMLElement>) => void }) {
+  return (
+    <span
+      aria-hidden
+      title="Drag to reorder"
+      onPointerDown={onDragStart}
+      className="flex h-11 w-11 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-lg text-muted active:bg-surface-2"
+    >
+      <Icon name="drag" size={18} />
+    </span>
+  )
+}
+
+/** Square 44px icon button. */
 export function IconButton({
   label,
   onClick,
@@ -52,7 +66,7 @@ export function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg active:bg-surface-2 disabled:opacity-30 ${danger ? 'text-danger' : 'text-muted'}`}
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg active:bg-surface-2 disabled:opacity-30 ${danger ? 'text-danger' : 'text-muted'}`}
     >
       {children}
     </button>
@@ -78,7 +92,7 @@ export function Stepper({
       <button
         type="button"
         aria-label={`Decrease ${label.toLowerCase()}`}
-        className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-2 active:bg-border disabled:opacity-30"
+        className="flex h-11 w-11 items-center justify-center rounded-lg bg-surface-2 active:bg-border disabled:opacity-30"
         disabled={value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
       >
@@ -90,7 +104,7 @@ export function Stepper({
       <button
         type="button"
         aria-label={`Increase ${label.toLowerCase()}`}
-        className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-2 active:bg-border disabled:opacity-30"
+        className="flex h-11 w-11 items-center justify-center rounded-lg bg-surface-2 active:bg-border disabled:opacity-30"
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
       >
@@ -143,7 +157,7 @@ export function ConfirmSheet({
 export function Badge({ children, tone = 'accent' }: { children: ReactNode; tone?: 'accent' | 'muted' }) {
   return (
     <span
-      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-semibold uppercase tracking-wide ${
+      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-xs font-semibold uppercase tracking-wide ${
         tone === 'accent' ? 'bg-accent/15 text-accent' : 'bg-surface-2 text-muted'
       }`}
     >

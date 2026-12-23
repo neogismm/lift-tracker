@@ -65,7 +65,7 @@ export function SetRow(props: SetRowProps) {
   const summary = display.parts.map((p) => (p.suffix ? `${p.text} ${p.suffix}` : p.text)).join(` ${display.sep} `)
 
   const badgeEl = (
-    <span className={`text-center text-[13px] font-semibold tabular-nums ${current ? 'text-accent' : BADGE_TONE[set.type]}`}>{badge}</span>
+    <span className={`text-center text-[0.8125rem] font-semibold tabular-nums ${current ? 'text-accent' : BADGE_TONE[set.type]}`}>{badge}</span>
   )
   const extras = <SetExtras rpe={set.rpe} pr={props.pr} />
 
@@ -101,11 +101,11 @@ export function SetRow(props: SetRowProps) {
     return (
       <div ref={rowRef} data-set-id={set.id} data-current="" className="my-1">
         <div
-          className={`${shell} min-h-14 grid-cols-[1.75rem_minmax(0,1fr)_auto] bg-surface-2 pr-1.5 ring-1 ring-accent/40 ring-inset ${
+          className={`relative flex min-h-14 flex-wrap items-center gap-y-2 rounded-xl bg-surface-2 py-2 pr-1.5 ring-1 ring-accent/40 ring-inset ${props.animateIn ? 'animate-rise' : ''} ${
             props.highlight ? 'ring-2 ring-accent/70' : ''
           }`}
         >
-          {badgeEl}
+          <span className="w-7 text-center">{badgeEl}</span>
           <span className="flex min-w-0 items-center gap-1.5 pl-1">
             {display.parts.map((p, i) => (
               <span key={p.field} className="flex items-center gap-1.5">
@@ -113,7 +113,7 @@ export function SetRow(props: SetRowProps) {
                 <button
                   type="button"
                   aria-label={`Edit ${name} ${fieldName(p.field)}`}
-                  className="flex h-10 min-w-13 items-center justify-center rounded-lg border border-border/90 bg-bg px-2.5 text-lg font-bold tabular-nums active:border-accent"
+                  className="flex h-11 min-w-13 items-center justify-center rounded-lg border border-field bg-bg px-2.5 text-lg font-bold tabular-nums active:border-accent"
                   onClick={() => props.onOpen(p.field)}
                 >
                   {p.text}
@@ -125,7 +125,7 @@ export function SetRow(props: SetRowProps) {
           <button
             type="button"
             aria-label={`Log ${name}`}
-            className="btn-primary flex h-10 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-bold transition-transform active:scale-95"
+            className="btn-primary ml-auto flex h-11 items-center gap-1.5 rounded-lg px-3.5 text-[0.8125rem] font-bold transition-transform active:scale-95"
             onClick={props.onQuickLog}
           >
             Log
@@ -133,7 +133,7 @@ export function SetRow(props: SetRowProps) {
           </button>
         </div>
         {props.lastText && (
-          <div className="truncate pt-1.5 pb-0.5 pl-9 text-[11.5px] text-muted">
+          <div className="pt-1.5 pb-0.5 pl-9 text-xs text-muted">
             Last time <span className="font-medium text-text">{props.lastText}</span>
           </div>
         )}
@@ -147,7 +147,7 @@ export function SetRow(props: SetRowProps) {
       <button
         type="button"
         aria-label={`Edit ${name}`}
-        className="grid h-12 min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-center rounded-xl text-left active:bg-surface-2"
+        className="grid min-h-12 min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-center rounded-xl text-left active:bg-surface-2"
         onClick={() => props.onOpen()}
       >
         {badgeEl}
@@ -162,7 +162,7 @@ export function SetRow(props: SetRowProps) {
         className="group flex h-12 items-center justify-center"
         onClick={props.onQuickLog}
       >
-        <span className="h-[22px] w-[22px] rounded-full border-[1.75px] border-border transition-colors group-active:border-accent group-active:bg-accent/20" />
+        <span className="h-[26px] w-[26px] rounded-full border-2 border-muted/70 transition-colors group-active:border-accent group-active:bg-accent/20" />
       </button>
     </div>
   )
@@ -191,7 +191,7 @@ export function ReadOnlySetRow({
     <li className="relative grid min-h-12 grid-cols-[1.75rem_minmax(0,1fr)] items-center">
       {divider && <span aria-hidden className="absolute inset-x-2 top-0 h-px bg-border/35" />}
       <span className="sr-only">{label}</span>
-      <span aria-hidden className={`text-center text-[13px] font-semibold tabular-nums ${BADGE_TONE[set.type]}`}>
+      <span aria-hidden className={`text-center text-[0.8125rem] font-semibold tabular-nums ${BADGE_TONE[set.type]}`}>
         {badge}
       </span>
       <span aria-hidden className="flex min-w-0 items-center pl-2">
@@ -205,9 +205,9 @@ export function ReadOnlySetRow({
 function SetExtras({ rpe, pr }: { rpe?: number; pr: boolean }) {
   return (
     <>
-      {rpe != null && <span className="ml-2 text-[11px] font-semibold text-warning/80 tabular-nums">@{formatNumber(rpe)}</span>}
+      {rpe != null && <span className="ml-2 text-xs font-semibold text-warning/80 tabular-nums">@{formatNumber(rpe)}</span>}
       {pr && (
-        <Badge tone="warning" className="ml-2 h-[18px] px-1.5 text-[10px] tracking-wide">
+        <Badge tone="warning" className="ml-2 h-[18px] px-1.5 text-xs tracking-wide">
           PR
         </Badge>
       )}
@@ -216,13 +216,13 @@ function SetExtras({ rpe, pr }: { rpe?: number; pr: boolean }) {
 }
 
 function Values({ parts, sep, tone }: { parts: ValuePart[]; sep: string; tone: 'done' | 'draft' | 'ghost' }) {
-  const num = tone === 'ghost' ? 'text-muted/45' : 'text-text'
-  const sub = tone === 'ghost' ? 'text-muted/35' : 'text-muted'
+  const num = tone === 'ghost' ? 'text-muted' : 'text-text'
+  const sub = 'text-muted'
   return (
-    <span className="flex min-w-0 items-baseline truncate text-[17px] font-semibold tracking-[-0.01em] tabular-nums">
+    <span className={`flex min-w-0 flex-wrap items-baseline text-[1.0625rem] tracking-[-0.01em] tabular-nums ${tone === 'ghost' ? 'font-normal' : 'font-semibold'}`}>
       {parts.map((p, i) => (
         <span key={p.field} className="flex items-baseline">
-          {i > 0 && <span className={`mx-2 text-sm font-normal ${tone === 'ghost' ? 'text-muted/30' : 'text-muted/60'}`}>{sep}</span>}
+          {i > 0 && <span className={`mx-2 text-sm font-normal text-muted`}>{sep}</span>}
           <span className={num}>{p.text}</span>
           {p.suffix && <span className={`ml-1 text-xs font-medium ${sub}`}>{p.suffix}</span>}
         </span>

@@ -38,10 +38,10 @@ export function RoutineCard({
 
   return (
     <Card>
-      <div className="flex items-center justify-between gap-2 text-xs text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted">
         <Link
           to={paths.routine(routine.id)}
-          className="-my-3 min-w-0 truncate py-3 active:text-text"
+          className="-my-3.5 min-w-0 truncate py-3.5 active:text-text"
         >
           {routine.name} ›
         </Link>
@@ -71,9 +71,9 @@ export function RoutineCard({
               {day.exercises.map((re) => {
                 const preview = previews.get(re.id)
                 return (
-                  <li key={re.id} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
-                    <span className="line-clamp-2 min-w-0">{exerciseName(byId, re.exerciseId)}</span>
-                    <span className="shrink-0 text-xs text-muted tabular-nums">
+                  <li key={re.id} className="flex flex-wrap items-baseline gap-x-3 py-1.5 text-sm">
+                    <span className="line-clamp-2 min-w-24 flex-1">{exerciseName(byId, re.exerciseId)}</span>
+                    <span className="ml-auto text-xs text-muted tabular-nums">
                       {preview?.last ? (
                         <>
                           <span>{preview.last}</span>

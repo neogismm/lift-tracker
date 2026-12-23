@@ -82,7 +82,7 @@ export function AboutSection() {
 
   return (
     <Section title="About">
-      <div className="flex items-center justify-between gap-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <div>
           <div className="font-medium">Lift Tracker</div>
           <div className="text-muted">

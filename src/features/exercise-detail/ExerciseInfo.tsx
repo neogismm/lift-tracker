@@ -80,7 +80,7 @@ export function ExerciseInfo({ exercise }: { exercise: Exercise }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="-mx-1 flex h-10 w-[calc(100%+0.5rem)] items-center justify-between rounded-lg px-1 text-sm font-medium active:bg-surface-2"
+          className="-mx-1 flex h-11 w-[calc(100%+0.5rem)] items-center justify-between rounded-lg px-1 text-sm font-medium active:bg-surface-2"
         >
           How to do it
           <svg

@@ -4,7 +4,7 @@ import { isWorkingSet, previousSetFor, type ExerciseSession } from '../../domain
 import { newId } from '../../domain/ids'
 import type { ProgressionTarget, Suggestion } from '../../domain/progression'
 import type { Exercise, ExerciseKind, Settings, SetType, Unit, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
-import { displayWeight, formatDistance, formatDuration, formatNumber, formatWeight } from '../../domain/units'
+import { displayWeight, formatDistance, formatDuration, formatNumber, formatWeight, formatWhole, kgToUnit, readableWeight } from '../../domain/units'
 
 export type ValueField = 'weightKg' | 'reps' | 'seconds' | 'meters'
 export type SetValues = Partial<Pick<WorkoutSet, ValueField>>
@@ -23,6 +23,39 @@ export const REQUIRED: Record<ExerciseKind, readonly ValueField[]> = {
   bodyweight_reps: ['reps'],
   duration: ['seconds'],
   distance: ['meters'],
+}
+
+/** Highest value a set accepts; anything above is a typing mistake. */
+export const MAX_VALUE: Record<ValueField, number> = {
+  weightKg: 1000,
+  reps: 999,
+  seconds: 24 * 3600,
+  meters: 1_000_000,
+}
+
+/** The first field that is missing, zero or impossibly high, so the set can't be logged like this. */
+export function invalidField(set: SetValues, kind: ExerciseKind): ValueField | undefined {
+  return FIELDS[kind].find((f) => {
+    const v = set[f]
+    if (v == null) return REQUIRED[kind].includes(f)
+    if (Math.abs(v) > MAX_VALUE[f] + 1e-6) return true
+    return f !== 'weightKg' && !(v > 0)
+  })
+}
+
+/** What to tell the user when `invalidField` picked `field`. */
+export function fieldProblem(field: ValueField, value: number | null | undefined, unit: Unit): string {
+  const tooHigh = value != null && Math.abs(value) > MAX_VALUE[field]
+  switch (field) {
+    case 'weightKg':
+      return tooHigh ? `${formatWhole(Math.floor(displayWeight(MAX_VALUE.weightKg, unit)))} ${unit} is the most you can log` : 'Enter a weight'
+    case 'reps':
+      return `Enter 1 to ${MAX_VALUE.reps} reps`
+    case 'seconds':
+      return tooHigh ? 'A set can last 24 hours at most' : 'Enter a time'
+    case 'meters':
+      return tooHigh ? `${formatDistance(MAX_VALUE.meters, unit)} is the most you can log` : 'Enter a distance'
+  }
 }
 
 export const SET_TYPES: SetType[] = ['warmup', 'working', 'drop', 'failure']
@@ -101,19 +134,23 @@ export function resolveRow(
   const set = sets[index]
   const idx = indexWithinType(sets, index)
   const previous = previousSetFor(session, set.type, idx)
-  return { previous, placeholder: placeholderFor({ kind, type: set.type, indexWithinType: idx, suggestion, previous }) }
+  const placeholder = placeholderFor({ kind, type: set.type, indexWithinType: idx, suggestion, previous })
+  if (Object.values(placeholder).some((v) => v != null)) return { previous, placeholder }
+  // No history: offer what was just logged in this exercise, so the next set is one tap too.
+  const logged = sets.slice(0, index).findLast((s) => s.done && s.type === set.type)
+  return { previous, placeholder: logged ? valuesOf(logged, kind) : placeholder }
 }
 
 export type CompleteResult = { set: WorkoutSet; missing?: undefined } | { set: WorkoutSet; missing: ValueField }
 
 /**
- * Tick a set: empty fields take the placeholder values. If a required field is still empty,
+ * Tick a set: empty fields take the placeholder values. If a field is still empty or invalid,
  * the set is returned not-done with `missing` = the field to focus.
  */
 export function completeSet(set: WorkoutSet, kind: ExerciseKind, placeholder: SetValues, now: number): CompleteResult {
   const filled: WorkoutSet = { ...set }
   for (const f of FIELDS[kind]) if (filled[f] == null && placeholder[f] != null) filled[f] = placeholder[f]
-  const missing = FIELDS[kind].find((f) => REQUIRED[kind].includes(f) && filled[f] == null)
+  const missing = invalidField(filled, kind)
   if (missing) return { set: { ...filled, done: false }, missing }
   return { set: { ...filled, done: true, completedAt: now } }
 }
@@ -143,6 +180,11 @@ export function countUntickedWithValues(workout: Workout, kindOf: KindOf): numbe
     for (const s of e.sets) if (!s.done && hasValues(s, kind)) n++
   }
   return n
+}
+
+/** Logged sets that count (no warm-ups): the number shown for a finished workout everywhere. */
+export function workingSetCount(workout: Workout): number {
+  return workout.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done && s.type !== 'warmup').length, 0)
 }
 
 export function countDoneSets(workout: Workout): number {
@@ -206,7 +248,7 @@ export interface WorkoutSummary {
 export function summarizeWorkout(workout: Workout, exercisesById: Map<string, Exercise>): WorkoutSummary {
   return {
     durationMs: Math.max(0, (workout.endedAt ?? workout.startedAt) - workout.startedAt),
-    sets: countDoneSets(workout),
+    sets: workingSetCount(workout),
     volumeKg: workoutVolumeKg(workout, exercisesById),
   }
 }
@@ -272,6 +314,20 @@ export function addSet(entry: WorkoutExercise): WorkoutExercise {
 export function swapExercise(entry: WorkoutExercise, from: ExerciseKind, to: Exercise): WorkoutExercise {
   const sets = from === to.kind ? entry.sets : entry.sets.map((s) => ({ id: s.id, type: s.type, done: false }))
   return { ...entry, exerciseId: to.id, sets }
+}
+
+/**
+ * Puts the exercise from before a swap back, without losing what was logged or noted since: sets of the same kind
+ * stay as they are now, and if the swap had cleared them and new ones were logged, both exercises are kept.
+ */
+export function undoSwap(workout: Workout, before: WorkoutExercise, sameKind: boolean): Workout {
+  const index = workout.exercises.findIndex((e) => e.id === before.id)
+  if (index < 0) return workout
+  const now = workout.exercises[index]
+  if (sameKind) return mapEntry(workout, before.id, (e) => ({ ...e, exerciseId: before.exerciseId }))
+  if (!now.sets.some((s) => s.done)) return mapEntry(workout, before.id, (e) => ({ ...e, exerciseId: before.exerciseId, sets: before.sets }))
+  if (!before.sets.some((s) => s.done)) return workout
+  return insertEntryAt(workout, index, { ...before, id: newId(), sets: before.sets.map((s) => ({ ...s, id: newId() })) })
 }
 
 export function moveEntry(workout: Workout, entryId: string, dir: -1 | 1): Workout {
@@ -504,7 +560,7 @@ export function groupPRsByExercise(prs: PersonalRecord[]): PRGroup[] {
 const MINUS = '−'
 
 export function fmtWeight(kg: number, unit: Unit): string {
-  const v = displayWeight(kg, unit)
+  const v = readableWeight(kg, unit)
   return v < 0 ? `${MINUS}${formatNumber(-v)}` : formatNumber(v)
 }
 
@@ -571,8 +627,9 @@ const SEC_PER_KM_TO_PER_MI = 1.609344
 export function formatPRValue(kind: PRKind, value: number, unit: Unit): string {
   switch (kind) {
     case 'weight':
-    case 'e1rm':
       return formatWeight(value, unit)
+    case 'e1rm':
+      return `${formatNumber(kgToUnit(value, unit), 1)} ${unit}`
     case 'volume':
       return formatVolume(value, unit)
     case 'reps':
@@ -586,15 +643,15 @@ export function formatPRValue(kind: PRKind, value: number, unit: Unit): string {
   }
 }
 
-/** "45 min", "1h 05m". */
+/** "45 min", "1h 5m". */
 export function formatMinutes(minutes: number): string {
   const m = Math.max(0, Math.round(minutes))
   if (m < 60) return `${m} min`
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+  return m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
 export function formatVolume(kg: number, unit: Unit): string {
-  return `${Math.round(displayWeight(kg, unit)).toLocaleString()} ${unit}`
+  return `${formatWhole(displayWeight(kg, unit))} ${unit}`
 }
 
 // ---------- dates (edit mode) ----------

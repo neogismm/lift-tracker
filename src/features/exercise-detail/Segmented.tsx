@@ -1,4 +1,6 @@
-/** Small segmented control (radio group). Each segment is ≥ 40px tall for thumbs. */
+import { onRadioKeyDown, radioTabIndex } from '../../components/radioKeys'
+
+/** Small segmented control (radio group). Segments are ≥ 44px for thumbs; on a narrow screen their labels wrap. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -15,7 +17,8 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="relative grid shrink-0 rounded-lg bg-surface-2 p-0.5"
+      onKeyDown={onRadioKeyDown}
+      className="relative grid max-w-full rounded-lg bg-surface-2 p-0.5"
       // Equal columns so the pill below can slide by exactly one segment width.
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
@@ -32,8 +35,9 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={radioTabIndex(active)}
             onClick={() => onChange(o.value)}
-            className={`relative h-10 min-w-10 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors duration-200 ${
+            className={`relative min-h-11 min-w-[min(2.75rem,44px)] rounded-md px-[min(0.625rem,10px)] text-xs font-medium transition-colors duration-200 ${
               active ? 'text-text' : 'text-muted active:text-text'
             }`}
           >
