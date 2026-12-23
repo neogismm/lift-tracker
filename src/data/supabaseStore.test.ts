@@ -1,4 +1,4 @@
-// Optional integration test against a local Supabase stack (`npx supabase start`).
+// Optional integration test against a local Supabase stack (docs/database.md, "Local development").
 //
 //   SUPABASE_IT=1 SUPABASE_SECRET_KEY=... SUPABASE_PUBLISHABLE_KEY=... npm test
 //

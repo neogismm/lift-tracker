@@ -23,7 +23,9 @@ Conventions: UI reads through `src/data/hooks.ts` and writes through `store.*` (
 Weights are stored in kg; convert at the UI edge with `src/domain/units.ts`. Build links with `src/paths.ts`.
 
 Local dev: `npm run dev` with `VITE_STORE=local` uses localStorage with no login; open `/?demo` to load demo
-history (replaces local data). Against the local stack: `npx supabase start`, then run dev with
+history (replaces local data). Against the local stack: start it as described in
+[docs/database.md](docs/database.md#local-development) (never a plain `npx supabase start`: it opens the
+database to the whole network; stop the stack when you're done), then run dev with
 `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY` from `npx supabase status -o env` (process env overrides
 `.env.local`, which holds the production config) and use the dev email/password form.
 

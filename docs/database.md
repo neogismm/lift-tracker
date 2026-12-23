@@ -692,25 +692,41 @@ npm run db -- sql-file supabase/migrations/20261206010100_exercise_library.sql
 ## Local development
 
 ```bash
-npx supabase start                 # first run pulls images; don't stop a shared stack
+# 1. Once per machine: a Docker network whose ports only answer on this machine.
+docker network inspect supabase-local >/dev/null 2>&1 ||
+  docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 supabase-local
+
+# 2. Start (first run pulls images), then check: every address must be 127.0.0.1.
+#    If any line shows 0.0.0.0, * or [::], run `npx supabase stop` straight away.
+npx supabase start --network-id supabase-local
+ss -tln | grep ':5432'
+
+# 3. Work.
 npx supabase status -o env         # API_URL, DB_URL, ANON_KEY, SERVICE_ROLE_KEY, STUDIO_URL
 npx supabase migration up --local  # apply migrations written since the last run
 npm run db -- users                # needs .env.db or DATABASE_URL
 npm run test:db                    # throwaway users + RLS/sync/CLI/reporting/friends tests
-npx supabase stop                  # only when you're done and nobody else is using it
+
+# 4. Stop when you're done and nobody else is using it. Left running, it comes back after a reboot.
+npx supabase stop                  # keeps the data; add --no-backup to delete it
 ```
 
-`npx supabase db reset --local` wipes the database and re-applies migrations + `supabase/seed.sql`.
-The stack is often shared with other agents/developers: **avoid reset** unless you truly need a clean
-database.
+**Never run a plain `npx supabase start`.** It publishes the API, Postgres, Studio and Mailpit on every
+network interface, and Docker's published ports normally bypass `ufw`. The stack has a well-known default
+password, and Studio and `/mcp` need no login, so on a server with a public address anyone can use it. To
+open it from another device, use an SSH tunnel (`ssh -L 54321:127.0.0.1:54321 -L 54323:127.0.0.1:54323 <host>`).
+
+`npx supabase db reset --local --network-id supabase-local` wipes the database and re-applies
+migrations + `supabase/seed.sql`. The stack is often shared with other agents/developers: **avoid
+reset** unless you truly need a clean database.
 
 The app itself can run without Supabase (`VITE_STORE=local` or no `.env.local`): it uses localStorage
 and `/?demo` for demo history. That path does not touch these tables.
 
 Database tests are deliberately separate from `npm run check`: they need Docker and the running
-stack. They create users through the admin API (`db-test-*@example.test`), exercise
-RLS/sync/CLI/reporting/friends behaviour, and delete the users afterwards. If a run is interrupted, remove
-leftovers:
+stack (steps 1 and 2 above). Never point them at the hosted project. They create users through the
+admin API (`db-test-*@example.test`), exercise RLS/sync/CLI/reporting/friends behaviour, and delete
+the users afterwards. If a run is interrupted, remove leftovers:
 
 ```sql
 select id, email from auth.users where email like 'db-test-%@example.test';
