@@ -2,7 +2,7 @@
 //
 // Tests talk to the local Supabase stack. Connection details come from the environment when set,
 // otherwise from `npx supabase status -o env`, so `npm run test:db` works out of the box after
-// `npx supabase start`. They create throwaway auth users and clean up.
+// starting the local stack (docs/database.md, "Local development"). They create throwaway auth users and clean up.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -54,7 +54,7 @@ export function stack(): Stack {
       })
       status = parseStatus(output)
     } catch {
-      throw new Error('Could not read the local Supabase stack. Run `npx supabase start` first.')
+      throw new Error('Could not read the local Supabase stack. Start it first: docs/database.md, "Local development".')
     }
   }
   const anonKey = process.env.SUPABASE_ANON_KEY ?? status.ANON_KEY
@@ -62,7 +62,7 @@ export function stack(): Stack {
   const dbUrl = process.env.DATABASE_URL ?? status.DB_URL
   const url = process.env.SUPABASE_URL ?? status.API_URL ?? 'http://127.0.0.1:54321'
   if (!anonKey || !serviceKey || !dbUrl) {
-    throw new Error('Could not read the local Supabase stack. Is `npx supabase start` running?')
+    throw new Error('Could not read the local Supabase stack. Is it running? See docs/database.md, "Local development".')
   }
   cachedStack = { url, anonKey, serviceKey, dbUrl }
   return cachedStack
