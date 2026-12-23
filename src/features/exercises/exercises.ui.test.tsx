@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
 import { store } from '../../data/hooks'
 import { defaultSettings } from '../../domain/defaults'
-import type { Exercise, Routine } from '../../domain/types'
+import type { Exercise, Routine, Workout } from '../../domain/types'
 import Exercises from '../../pages/Exercises'
 import { CustomExerciseForm } from './CustomExerciseForm'
 
@@ -22,14 +22,14 @@ function renderExercisesPage(url: string) {
   return render(<RouterProvider router={router} />)
 }
 
-async function resetStore(extra: { customExercises?: Exercise[]; routines?: Routine[] } = {}) {
+async function resetStore(extra: { customExercises?: Exercise[]; routines?: Routine[]; workouts?: Workout[] } = {}) {
   await act(() =>
     store.replaceAll({
       version: 1,
       exportedAt: 0,
       settings: defaultSettings(),
       routines: extra.routines ?? [],
-      workouts: [],
+      workouts: extra.workouts ?? [],
       customExercises: extra.customExercises ?? [],
       exerciseMeta: [],
     }),
@@ -162,6 +162,41 @@ describe('CustomExerciseForm', () => {
     expect(document.activeElement).not.toBe(name)
     expect(onSaved).not.toHaveBeenCalled()
     expect(store.getSnapshot().customExercises).toHaveLength(0)
+  })
+
+  it('offers the existing exercise instead of a second one with the same name', async () => {
+    await resetStore({ customExercises: [custom] })
+    const onSaved = vi.fn()
+    render(<CustomExerciseForm onSaved={onSaved} onCancel={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' sandbag  shoulder ' } })
+    expect(screen.getByRole('alert').textContent).toContain('is already one of your exercises')
+    expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Use that one' }))
+    expect(onSaved).toHaveBeenCalledWith(custom)
+    expect(store.getSnapshot().customExercises).toHaveLength(1)
+  })
+
+  it('does not call a new exercise a duplicate of itself while the sheet closes', () => {
+    render(<CustomExerciseForm onSaved={() => {}} onCancel={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Zercher March' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(store.getSnapshot().customExercises.map((e) => e.name)).toContain('Zercher March')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps the type of an exercise that has logged sets', async () => {
+    const workout: Workout = {
+      id: 'w1',
+      name: 'Push',
+      startedAt: 1,
+      endedAt: 2,
+      updatedAt: 2,
+      exercises: [{ id: 'e1', exerciseId: custom.id, sets: [{ id: 's1', type: 'working', done: true, weightKg: 40, reps: 5 }] }],
+    }
+    await resetStore({ customExercises: [custom], workouts: [workout] })
+    render(<CustomExerciseForm exercise={custom} onSaved={() => {}} onCancel={() => {}} />)
+    expect((screen.getByRole('button', { name: /^Duration/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Fixed, because 1 workout already uses it/)).toBeTruthy()
   })
 
   it('confirms delete, warns about routines and removes it from them', async () => {

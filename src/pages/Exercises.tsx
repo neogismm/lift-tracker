@@ -1,7 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { Button, EmptyState, Page, PageHeader } from '../components/ui'
 import { useExercises } from '../data/hooks'
+import type { Exercise } from '../domain/types'
 import { CustomExerciseSheet } from '../features/exercises/CustomExerciseSheet'
 import { ExerciseList } from '../features/exercises/ExerciseList'
 import { FilterBar } from '../features/exercises/FilterBar'
@@ -18,7 +19,10 @@ let lastFilter: ExerciseFilter = EMPTY_FILTER
  */
 export default function Exercises() {
   const { all, byId } = useExercises()
-  const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [params, setSearchParams] = useSearchParams()
+  // The form opens over the list, which must not move behind it.
+  const setParams = (next: Record<string, string>) => setSearchParams(next, { replace: true, preventScrollReset: true })
   const [filter, setFilterState] = useState(lastFilter)
   const setFilter = (f: ExerciseFilter) => {
     lastFilter = f
@@ -52,8 +56,14 @@ export default function Exercises() {
   const editingCandidate = editId ? byId.get(editId) : undefined
   const editing = editingCandidate?.isCustom ? editingCandidate : undefined
   const creating = params.has('new')
-  const close = () => setParams({}, { replace: true })
-  const openNew = (name = '') => setParams({ new: name }, { replace: true })
+  const close = () => setParams({})
+  const openNew = (name = '') => setParams({ new: name })
+  /** On to the new exercise's page; Back from there returns to the list, not to the form. */
+  async function openCreated(exercise: Exercise) {
+    setFilter(EMPTY_FILTER)
+    await navigate(paths.exercises(), { replace: true })
+    await navigate(paths.exercise(exercise.id))
+  }
 
   return (
     <>
@@ -88,7 +98,7 @@ export default function Exercises() {
               exercises={results}
               grouped={!deferred.query.trim()}
               linkTo={(e) => paths.exercise(e.id)}
-              onEdit={(e) => setParams({ edit: e.id }, { replace: true })}
+              onEdit={(e) => setParams({ edit: e.id })}
             />
           )}
         </div>
@@ -99,6 +109,7 @@ export default function Exercises() {
         exercise={editing}
         initialName={params.get('new') ?? ''}
         onClose={close}
+        onSaved={editing ? close : (e) => void openCreated(e)}
       />
     </>
   )

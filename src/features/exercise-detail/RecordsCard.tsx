@@ -45,11 +45,11 @@ export function RecordsCard({
                 to={paths.workout(r.workoutId)}
                 className="flex h-full min-h-16 flex-col justify-center rounded-lg bg-surface-2/60 px-3 py-2 active:bg-surface-2"
               >
-                <span className="text-[11px] text-muted">{recordLabel(r, kind)}</span>
+                <span className="text-xs text-muted">{recordLabel(r, kind)}</span>
                 <span className="font-semibold tabular-nums leading-snug">
                   {formatRecordValue(r, unit, r.setId ? setsById.get(r.setId) : undefined, kind)}
                 </span>
-                <span className="text-[11px] text-muted">{formatShortDate(r.date)}</span>
+                <span className="text-xs text-muted">{formatShortDate(r.date)}</span>
               </Link>
             </li>
           ))}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Page, PageHeader, TextInput } from '../../components/ui'
 import { store, useData } from '../../data/hooks'
+import { MAX_NAME_LENGTH } from '../../domain/types'
 import { paths } from '../../paths'
 import { needsActiveRoutine, routineFromTemplate, TEMPLATES, type RoutineTemplate } from './routineModel'
 
@@ -22,7 +23,7 @@ export function NewRoutine() {
     <>
       <PageHeader title="New routine" back />
       <Page className="flex flex-col gap-4">
-        <TextInput aria-label="Routine name" placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
+        <TextInput aria-label="Routine name" placeholder="Name (optional)" maxLength={MAX_NAME_LENGTH} value={name} onChange={(e) => setName(e.target.value)} />
         <div>
           <h2 className="mb-2 text-sm font-medium text-muted">Start from</h2>
           <ul className="flex flex-col gap-2">

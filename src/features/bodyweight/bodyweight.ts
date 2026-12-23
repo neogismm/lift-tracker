@@ -1,6 +1,6 @@
 // Pure helpers for the bodyweight log. No React, no store access.
 import type { BodyweightEntry, Unit } from '../../domain/types'
-import { displayWeight, formatNumber, round, unitToKg } from '../../domain/units'
+import { displayWeight, formatNumber, readableWeight, round, unitToKg } from '../../domain/units'
 import { parseDecimal } from '../workout/logic'
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
@@ -82,9 +82,9 @@ export function movingAverage(entries: readonly BodyweightEntry[], windowDays = 
   })
 }
 
-/** A weigh-in in `unit`: one decimal always ("82.0", "80.6"), two only when they carry information. */
+/** A weigh-in or goal in `unit`: one decimal always ("82.0", "80.6"), two only when they carry information. */
 export function formatBodyweight(kg: number, unit: Unit): string {
-  const v = displayWeight(kg, unit)
+  const v = readableWeight(kg, unit)
   return round(v, 1) === v ? v.toFixed(1) : formatNumber(v)
 }
 

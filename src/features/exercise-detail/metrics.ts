@@ -1,7 +1,17 @@
 // What to chart for each exercise kind, in the user's unit.
 import type { ExerciseTrendPoint } from '../../domain/analytics'
 import type { Exercise, Unit } from '../../domain/types'
-import { displayWeight, distanceUnit, formatDistance, formatDuration, formatNumber, metersToDisplay } from '../../domain/units'
+import {
+  displayWeight,
+  distanceUnit,
+  formatDistance,
+  formatDuration,
+  formatNumber,
+  formatWhole,
+  kgToUnit,
+  metersToDisplay,
+  roundForReading,
+} from '../../domain/units'
 import { paceInUnit } from '../history/format'
 
 export interface Metric {
@@ -30,24 +40,31 @@ export interface ChartGroup {
 const sign = (d: number) => (d > 0 ? '+' : d < 0 ? '−' : '±')
 const compact = (v: number) => (Math.abs(v) >= 10_000 ? `${formatNumber(v / 1000, 1)}k` : formatNumber(v, 1))
 
-function weightMetric(key: string, label: string, unit: Unit, get: (p: ExerciseTrendPoint) => number | undefined, signed = false): Metric {
+function weightMetric(
+  key: string,
+  label: string,
+  unit: Unit,
+  get: (p: ExerciseTrendPoint) => number | undefined,
+  { signed = false, decimals = 2 } = {},
+): Metric {
+  const text = (v: number) => formatNumber(roundForReading(v, unit), decimals)
   return {
     key,
     label,
     value: (p) => {
       const kg = get(p)
-      return kg == null ? undefined : displayWeight(kg, unit)
+      return kg == null ? undefined : kgToUnit(kg, unit)
     },
-    format: (v) => `${signed && v > 0 ? '+' : ''}${formatNumber(v, 1).replace('-', '−')} ${unit}`,
+    format: (v) => `${signed && v > 0 ? '+' : ''}${text(v).replace('-', '−')} ${unit}`,
     axis: compact,
-    delta: (d) => `${sign(d)}${formatNumber(Math.abs(d), 1)} ${unit}`,
+    delta: (d) => `${sign(d)}${text(Math.abs(d))} ${unit}`,
   }
 }
 
 export function chartGroups(exercise: Exercise, unit: Unit, points: ExerciseTrendPoint[]): ChartGroup[] {
   switch (exercise.kind) {
     case 'weight_reps': {
-      const e1rm = weightMetric('e1rm', 'e1RM', unit, (p) => p.e1rmKg)
+      const e1rm = weightMetric('e1rm', 'e1RM', unit, (p) => p.e1rmKg, { decimals: 1 })
       const top = {
         ...weightMetric('top', 'Top set', unit, (p) => p.topSetKg),
         detail: (p: ExerciseTrendPoint) => (p.topSetReps ? `× ${p.topSetReps} reps` : undefined),
@@ -56,9 +73,9 @@ export function chartGroups(exercise: Exercise, unit: Unit, points: ExerciseTren
         key: 'volume',
         label: 'Volume',
         value: (p) => (p.volumeKg == null ? undefined : displayWeight(p.volumeKg, unit)),
-        format: (v) => `${Math.round(v).toLocaleString()} ${unit}`,
+        format: (v) => `${formatWhole(v)} ${unit}`,
         axis: compact,
-        delta: (d) => `${sign(d)}${Math.round(Math.abs(d)).toLocaleString()} ${unit}`,
+        delta: (d) => `${sign(d)}${formatWhole(Math.abs(d))} ${unit}`,
       }
       return [
         { key: 'strength', title: 'Strength', type: 'line', metrics: [e1rm, top] },
@@ -77,7 +94,7 @@ export function chartGroups(exercise: Exercise, unit: Unit, points: ExerciseTren
       const metrics = [reps]
       if (points.some((p) => (p.topSetKg ?? 0) !== 0)) {
         metrics.push({
-          ...weightMetric('load', 'Added weight', unit, (p) => p.topSetKg ?? 0, true),
+          ...weightMetric('load', 'Added weight', unit, (p) => p.topSetKg ?? 0, { signed: true }),
           detail: (p) => (p.topSetReps ? `× ${p.topSetReps} reps` : undefined),
         })
       }

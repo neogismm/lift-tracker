@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button } from '../../components/ui'
-import type { Exercise, ExerciseKind, ExerciseMeta, RoutineDay, Settings } from '../../domain/types'
-import { Icon, IconButton } from './bits'
+import { MAX_NAME_LENGTH, type Exercise, type ExerciseKind, type ExerciseMeta, type RoutineDay, type Settings } from '../../domain/types'
+import { DragHandle, Icon, IconButton } from './bits'
 import { DragGhost } from './DragGhost'
 import { ExerciseRow } from './ExerciseRow'
 import { prescriptionLabel, type RoutineAction } from './routineModel'
@@ -18,6 +18,7 @@ export function DayCard({
   expandedRow,
   onToggleRow,
   onAddExercise,
+  onRemoveExercise,
   onDelete,
   onDragStart,
   animateIn,
@@ -32,6 +33,7 @@ export function DayCard({
   expandedRow: string | null
   onToggleRow: (rowId: string) => void
   onAddExercise: () => void
+  onRemoveExercise: (rowId: string) => void
   onDelete: () => void
   /** Starts pointer drag-to-reorder from this day's handle. */
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void
@@ -65,6 +67,7 @@ export function DayCard({
         meta={exerciseMeta[rx.exerciseId]}
         expanded={expandedRow === rx.id}
         onToggle={() => onToggleRow(rx.id)}
+        onRemove={() => onRemoveExercise(rx.id)}
         onDragStart={(event) => reorder.beginDrag(event, rxIndex)}
         animateIn={!initialRowIds.has(rx.id)}
         dispatch={dispatch}
@@ -78,21 +81,15 @@ export function DayCard({
       data-reorder-item
       className={`rounded-xl border border-border/60 bg-surface p-3 ${animateIn ? 'animate-rise' : ''}`}
     >
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          aria-label={`Reorder day ${index + 1}`}
-          title="Drag to reorder"
-          onPointerDown={onDragStart}
-          className="flex h-10 w-10 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-lg text-muted active:bg-surface-2"
-        >
-          <Icon name="drag" size={18} />
-        </button>
+      {/* The buttons move to a second line when the name would get too short to read. */}
+      <div className="flex flex-wrap items-center gap-x-1">
+        <DragHandle onDragStart={onDragStart} />
         <input
           aria-label={`Day ${index + 1} name`}
           enterKeyHint="done"
-          className="h-10 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-base font-semibold text-text placeholder:text-muted focus:border-accent focus:bg-surface-2 focus:outline-none"
+          className="h-11 min-w-32 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-base font-semibold text-text placeholder:text-muted focus:border-accent focus:bg-surface-2 focus:outline-none"
           placeholder={`Day ${index + 1}`}
+          maxLength={MAX_NAME_LENGTH}
           value={name}
           onChange={(e) => {
             setName(e.target.value)
@@ -102,15 +99,17 @@ export function DayCard({
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
         />
-        <IconButton label="Move day up" disabled={index === 0} onClick={() => dispatch({ type: 'moveDay', dayId: day.id, delta: -1 })}>
-          <Icon name="up" />
-        </IconButton>
-        <IconButton label="Move day down" disabled={index === count - 1} onClick={() => dispatch({ type: 'moveDay', dayId: day.id, delta: 1 })}>
-          <Icon name="down" />
-        </IconButton>
-        <IconButton label="Delete day" danger onClick={onDelete}>
-          <Icon name="trash" />
-        </IconButton>
+        <div className="ml-auto flex gap-1">
+          <IconButton label="Move day up" disabled={index === 0} onClick={() => dispatch({ type: 'moveDay', dayId: day.id, delta: -1 })}>
+            <Icon name="up" />
+          </IconButton>
+          <IconButton label="Move day down" disabled={index === count - 1} onClick={() => dispatch({ type: 'moveDay', dayId: day.id, delta: 1 })}>
+            <Icon name="down" />
+          </IconButton>
+          <IconButton label="Delete day" danger onClick={onDelete}>
+            <Icon name="trash" />
+          </IconButton>
+        </div>
       </div>
 
       {day.exercises.length === 0 ? (

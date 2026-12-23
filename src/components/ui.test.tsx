@@ -266,7 +266,7 @@ describe('PageHeader', () => {
       </MemoryRouter>,
     )
     const heading = screen.getByRole('heading', { name: 'Today' })
-    expect(heading.className).toContain('text-[30px]')
+    expect(heading.className).toContain('text-[1.875rem]')
     expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
   })
 })

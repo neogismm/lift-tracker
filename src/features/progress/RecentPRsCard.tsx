@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Card } from '../../components/ui'
 import type { PersonalRecord, RecentPR } from '../../domain/analytics'
@@ -21,10 +22,12 @@ export function RecentPRsCard({
   /** False for a friend's data: rows are not links to the viewer's exercise pages. */
   linkExercises?: boolean
 }) {
-  const visible = rows.flatMap((row) => {
+  const [showAll, setShowAll] = useState(false)
+  const all = rows.flatMap((row) => {
     const exercise = exercisesById.get(row.exerciseId)
     return exercise ? [{ row, exercise }] : []
   })
+  const visible = showAll ? all : all.slice(0, 3)
 
   return (
     <Card className="overflow-hidden p-0">
@@ -41,13 +44,13 @@ export function RecentPRsCard({
             const set = setFor(workoutsById.get(row.workoutId), row.primary)
             const content = (
               <>
-                <span className="shrink-0 text-accent">
+                <span className="shrink-0 text-warning">
                   <TrophyIcon size={14} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{exercise.name}</div>
-                  <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[11px]">
-                    <span className="truncate text-muted">
+                  <div className="line-clamp-2 text-sm font-medium">{exercise.name}</div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2 text-xs">
+                    <span className="text-muted">
                       {row.kinds.map((k) => PR_SHORT[k]).join(' · ')} · {formatShortDate(row.date)}
                     </span>
                     <span className="shrink-0 font-medium tabular-nums">
@@ -72,6 +75,13 @@ export function RecentPRsCard({
               </li>
             )
           })}
+          {all.length > 3 && (
+            <li>
+              <button type="button" className="min-h-11 w-full px-4 text-left text-sm text-accent active:bg-surface-2" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                {showAll ? 'Show fewer' : `Show all ${all.length}`}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </Card>

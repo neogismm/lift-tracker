@@ -38,7 +38,7 @@ describe('Today', () => {
     it('shows Push as the next day and starts it with routine targets', async () => {
       await renderAt('/')
       const start = screen.getByRole('button', { name: 'Start Push' })
-      expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Muscles this week' })).toBeTruthy()
       expect(screen.getByText('Recent')).toBeTruthy()
 
       await act(async () => fireEvent.click(start))
@@ -58,26 +58,17 @@ describe('Today', () => {
       expect(w.exercises[0].sets.every((s) => !s.done && s.type === 'working' && s.weightKg == null)).toBe(true)
     })
 
-    it('shows the in-progress workout as Resume and blocks starting another', async () => {
+    it('shows the in-progress workout as Resume, with nothing else to start', async () => {
       await renderAt('/')
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start Push' })))
       const first = activeWorkout()!
       cleanup()
 
       await renderAt('/')
-      expect(screen.getByRole('button', { name: /Resume Push/ })).toBeTruthy()
-
-      // Starting another opens the resume/discard dialog instead.
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Empty workout' })))
-      expect(screen.getByRole('dialog')).toBeTruthy()
-      expect(activeWorkout()!.id).toBe(first.id)
-
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discard & start an empty workout' })))
-      const second = activeWorkout()!
-      expect(second.id).not.toBe(first.id)
-      expect(second.exercises).toEqual([])
-      expect(store.getSnapshot().workouts.some((w) => w.id === first.id)).toBe(false)
-      expect(pathname()).toBe(`/workout/${encodeURIComponent(second.id)}`)
+      expect(screen.queryByRole('button', { name: /^Start / })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Empty workout' })).toBeNull()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /Resume Push/ })))
+      expect(pathname()).toBe(`/workout/${encodeURIComponent(first.id)}`)
     })
 
     it('needs a second tap to discard a workout with logged sets', async () => {
@@ -93,7 +84,7 @@ describe('Today', () => {
       cleanup()
 
       await renderAt('/')
-      expect(screen.getByText('1 set logged')).toBeTruthy()
+      expect(screen.getByText(/^1 set logged/)).toBeTruthy()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /Discard in-progress workout/ })))
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discard Push' })))
       expect(activeWorkout()).toBeTruthy()
@@ -111,7 +102,7 @@ describe('Today', () => {
 
       await renderAt('/')
       expect(screen.getByRole('button', { name: 'Resume Legs' })).toBeTruthy()
-      expect(screen.getByText('0 sets logged')).toBeTruthy()
+      expect(screen.getByText(/^0 sets logged/)).toBeTruthy()
       expect(screen.queryByText(/Last done/)).toBeNull()
     })
 
@@ -121,7 +112,7 @@ describe('Today', () => {
       await store.replaceAll(data)
       await renderAt('/')
 
-      expect(screen.getByRole('heading', { name: 'This week' })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Muscles this week' })).toBeTruthy()
       expect(screen.getByRole('button', { name: /of 3 workouts/ })).toBeTruthy()
 
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /This week: / })))
@@ -135,7 +126,7 @@ describe('Today', () => {
       await renderAt('/')
       const start = screen.getByRole('button', { name: 'Start Push' })
       const weekly = screen.getByRole('button', { name: /This week: / })
-      const coverage = screen.getByRole('heading', { name: 'This week' })
+      const coverage = screen.getByRole('heading', { name: 'Muscles this week' })
       expect(start.compareDocumentPosition(weekly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(start.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
@@ -172,7 +163,7 @@ describe('Today', () => {
       await renderAt('/')
       expect(screen.getByText(/After your first workout/)).toBeTruthy()
       expect(screen.queryByRole('button', { name: /This week: / })).toBeNull()
-      expect(screen.queryByRole('heading', { name: 'This week' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Muscles this week' })).toBeNull()
     })
 
     it('starts an empty workout', async () => {

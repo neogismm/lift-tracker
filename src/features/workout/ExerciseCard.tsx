@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button, Card, ProgressRing, Sheet } from '../../components/ui'
+import { onRadioKeyDown, radioTabIndex } from '../../components/radioKeys'
 import { store, useData, useSettings } from '../../data/hooks'
 import type { ExerciseSession } from '../../domain/history'
 import type { ProgressionTarget, Suggestion } from '../../domain/progression'
@@ -12,10 +13,10 @@ import { ExerciseThumb } from '../exercises/ExerciseThumb'
 import type { DialogSpec } from './dialogs'
 import { setDisplayText, setName } from './display'
 import {
-  REQUIRED,
   addSet,
   completeSet,
   insertSetAt,
+  invalidField,
   mapEntry,
   mapSet,
   patchSet,
@@ -54,8 +55,13 @@ export interface WorkoutApi {
   flush: () => void
   latest: () => Workout | undefined
   confirm: (spec: DialogSpec) => void
-  /** Show a 5 s undo toast for a change. */
-  showUndo: (message: string, restore: () => void) => void
+  /** Show a 5 s undo toast for a change. `keep` for deletions: it comes back after newer toasts. */
+  showUndo: (
+    message: string,
+    restore: () => void,
+    opts?: { keep?: boolean; applies?: (w: Workout) => boolean },
+  ) => void
+  kindOf: (exerciseId: string) => ExerciseKind
   /** Cancel the rest timer (undoing a logged set). */
   stopRest: () => void
 }
@@ -130,7 +136,7 @@ export function ExerciseCard({
   onEditNotes: () => void
   /** A set was just logged — start the rest timer and reveal the next set. */
   onSetLogged: (entryId: string, setId: string, type: SetType) => void
-  onDragStart: (e: React.PointerEvent<HTMLButtonElement>) => void
+  onDragStart: (e: React.PointerEvent<HTMLElement>) => void
 }) {
   const { exercise, session, suggestion, target, step } = ctx
   const kind = exercise.kind
@@ -199,8 +205,8 @@ export function ExerciseCard({
     const current = latestSet(setId)
     if (!current) return undefined
     const next = patchSet(current, patch)
-    const missing = REQUIRED[kind].find((f) => next[f] == null)
-    if (missing) return missing
+    const invalid = invalidField(next, kind)
+    if (invalid) return invalid
     setSheet(null)
     api.update((w) => mapSet(w, entry.id, setId, () => next), { immediate: true })
     api.showUndo(`${capital(label(setId))} updated`, () => api.update((w) => mapSet(w, entry.id, setId, () => current), { immediate: true }))
@@ -227,7 +233,11 @@ export function ExerciseCard({
     const name = label(setId)
     setSheet(null)
     api.update((w) => removeSet(w, entry.id, setId), { immediate: true })
-    api.showUndo(`${capital(name)} deleted`, () => api.update((w) => insertSetAt(w, entry.id, index, removed), { immediate: true }))
+    api.showUndo(`${capital(name)} deleted`, () => api.update((w) => insertSetAt(w, entry.id, index, removed), { immediate: true }), {
+      keep: true,
+      // Not while the exercise is gone, or swapped for one that is measured differently.
+      applies: (w) => w.exercises.some((e) => e.id === entry.id && api.kindOf(e.exerciseId) === kind),
+    })
   }
 
   // Workout tools (plate calculator, warm-up generator) — implemented in features/workout-tools.
@@ -265,76 +275,79 @@ export function ExerciseCard({
 
   return (
     <Card className={`px-3 pt-3 pb-1.5 ${animateIn ? 'animate-rise' : ''} ${collapsed ? 'pb-3' : ''}`}>
-      <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          aria-label={`Reorder ${exercise.name}`}
-          title="Drag to reorder"
-          className={`shrink-0 touch-none rounded-xl transition-transform active:scale-95 ${collapsed ? 'scale-[0.82]' : ''}`}
-          onPointerDown={onDragStart}
-        >
-          <ExerciseThumb exercise={exercise} />
-        </button>
-
-        {collapsed ? (
-          <button
-            type="button"
-            aria-expanded={false}
-            aria-label={`Expand ${exercise.name}: ${doneSummary}`}
-            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
-            onClick={() => setExpanded(true)}
+      <div className="@container">
+        <div className="flex items-center gap-2.5">
+          {/* For pointers only: with a keyboard or screen reader, use Move up / down in the menu. */}
+          <span
+            aria-hidden
+            title="Drag to reorder"
+            className={`shrink-0 touch-none rounded-xl transition-transform active:scale-95 @max-[12.5rem]:hidden ${collapsed ? 'scale-[0.82]' : ''}`}
+            onPointerDown={onDragStart}
           >
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-sm font-semibold">{exercise.name}</span>
-              <span className="truncate text-xs text-muted tabular-nums">{doneSummary}</span>
-            </span>
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
-              <CheckIcon size={14} />
-            </span>
-          </button>
-        ) : (
-          <div className="min-w-0 flex-1">
-            <Link to={paths.exercise(exercise.id)} className="block truncate text-[15px] font-semibold tracking-[-0.01em] transition-opacity active:opacity-70">
-              {exercise.name}
-            </Link>
-            <div className="flex min-w-0 items-center gap-x-2">
-              <span className="shrink-0 text-xs text-muted">{targetLine(target, kind)}</span>
-              {chip && (
-                <button
-                  type="button"
-                  aria-expanded={chipOpen}
-                  aria-label={`Suggestion: ${chip.label}`}
-                  className="-my-2 flex min-h-10 min-w-0 items-center"
-                  onClick={() => setChipOpen((open) => !open)}
-                >
-                  <span className={`truncate rounded-full px-2 py-0.5 text-[11px] font-medium ${CHIP_TONE[chip.tone]}`}>{chip.label}</span>
-                </button>
-              )}
+            <ExerciseThumb exercise={exercise} />
+          </span>
+
+          {collapsed ? (
+            <button
+              type="button"
+              aria-expanded={false}
+              aria-label={`Expand ${exercise.name}: ${doneSummary}`}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
+              onClick={() => setExpanded(true)}
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-semibold">{exercise.name}</span>
+                <span className="truncate text-xs text-muted tabular-nums">{doneSummary}</span>
+              </span>
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
+                <CheckIcon size={14} />
+              </span>
+            </button>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <Link to={paths.exercise(exercise.id)} className="tap-area block transition-opacity active:opacity-70">
+                <span className="line-clamp-3 text-[0.9375rem] leading-snug font-semibold tracking-[-0.01em]">{exercise.name}</span>
+              </Link>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+                <span className="shrink-0 text-xs text-muted">{targetLine(target, kind)}</span>
+                {chip && (
+                  <button
+                    type="button"
+                    aria-expanded={chipOpen}
+                    aria-label={`Suggestion: ${chip.label}`}
+                    // Reaches further down than up, where the exercise name is.
+                    className="relative -mt-1 -mb-2.5 flex min-w-0 items-center pt-1 pb-2.5"
+                    onClick={() => setChipOpen((open) => !open)}
+                  >
+                    <span className={`truncate rounded-full px-2 py-0.5 text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.label}</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {!collapsed && live && entry.sets.length > 0 && (
-          <button
-            type="button"
-            aria-label={allDone ? 'Collapse exercise' : `${doneCount} of ${entry.sets.length} sets logged`}
-            disabled={!allDone}
-            className="flex h-10 w-8 shrink-0 items-center justify-center"
-            onClick={() => setExpanded(false)}
-          >
-            <ProgressRing value={doneCount / entry.sets.length} size={22} stroke={2.75} label={`${doneCount} of ${entry.sets.length} sets`} />
-          </button>
-        )}
-        {!collapsed && (
-          <button
-            type="button"
-            aria-label={`${exercise.name} options`}
-            className="-mr-1.5 flex h-10 w-9 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
-            onClick={() => setMenuOpen(true)}
-          >
-            <DotsIcon />
-          </button>
-        )}
+          {!collapsed && live && entry.sets.length > 0 && (
+            <button
+              type="button"
+              aria-label={allDone ? 'Collapse exercise' : `${doneCount} of ${entry.sets.length} sets logged`}
+              disabled={!allDone}
+              className="-mx-1.5 flex size-[min(2.75rem,44px)] shrink-0 items-center justify-center"
+              onClick={() => setExpanded(false)}
+            >
+              <ProgressRing value={doneCount / entry.sets.length} size={22} stroke={2.75} label={`${doneCount} of ${entry.sets.length} sets`} />
+            </button>
+          )}
+          {!collapsed && (
+            <button
+              type="button"
+              aria-label={`${exercise.name} options`}
+              className="-mr-2.5 flex size-[min(2.75rem,44px)] shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
+              onClick={() => setMenuOpen(true)}
+            >
+              <DotsIcon />
+            </button>
+          )}
+        </div>
       </div>
 
       <div
@@ -349,7 +362,7 @@ export function ExerciseCard({
           {entry.notes && (
             <button
               type="button"
-              className="mt-1 block min-h-10 w-full rounded-lg py-2 text-left text-xs leading-relaxed whitespace-pre-line text-muted italic transition-colors active:bg-surface-2"
+              className="mt-1 block min-h-11 w-full rounded-lg py-2 text-left text-xs leading-relaxed whitespace-pre-line text-muted italic transition-colors active:bg-surface-2"
               onClick={onEditNotes}
             >
               {entry.notes}
@@ -469,29 +482,29 @@ function RestPicker({
     ...REST_CHOICES.map((s) => ({ label: formatRest(s), value: s as number })),
   ]
   return (
-    <ul className="py-1" role="radiogroup" aria-label="Rest time">
-      {options.map((o) => {
+    <div className="py-1" role="radiogroup" aria-label="Rest time" onKeyDown={(e) => onRadioKeyDown(e, { select: false })}>
+      {options.map((o, i) => {
         const on = o.value === value
         return (
-          <li key={o.label}>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={on}
-              className="flex h-12 w-full items-center justify-between px-4 text-left active:bg-surface-2"
-              onClick={() => onPick(o.value)}
-            >
-              <span className={on ? 'font-semibold' : ''}>{o.label}</span>
-              {on && (
-                <span className="text-accent">
-                  <CheckIcon size={18} />
-                </span>
-              )}
-            </button>
-          </li>
+          <button
+            key={o.label}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={radioTabIndex(on, i === 0 && !options.some((x) => x.value === value))}
+            className="flex h-12 w-full items-center justify-between px-4 text-left active:bg-surface-2"
+            onClick={() => onPick(o.value)}
+          >
+            <span className={on ? 'font-semibold' : ''}>{o.label}</span>
+            {on && (
+              <span className="text-accent">
+                <CheckIcon size={18} />
+              </span>
+            )}
+          </button>
         )
       })}
-    </ul>
+    </div>
   )
 }
 

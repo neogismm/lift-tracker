@@ -79,7 +79,7 @@ export function FilterBar({
             <button
               type="button"
               aria-label="Clear search"
-              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted"
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted"
               // No focus steal: the keyboard stays up and the layout doesn't jump under the finger.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -102,8 +102,8 @@ export function FilterBar({
             setExpanded((x) => !x)
             setUserToggled(true)
           }}
-          className={`relative flex h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm ${
-            chipCount ? 'border-accent text-accent' : 'border-border text-muted'
+          className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm ${
+            chipCount ? 'border-accent text-accent' : 'border-field text-muted'
           } bg-surface-2 active:bg-border`}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -139,7 +139,7 @@ export function FilterBar({
           {chipCount > 0 && (
             <button
               type="button"
-              className="self-start py-1 text-sm text-muted underline underline-offset-2"
+              className="-my-1 min-h-11 self-start text-sm text-muted underline underline-offset-2"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onChange({ ...value, muscles: [], equipment: [], customOnly: false })}
             >

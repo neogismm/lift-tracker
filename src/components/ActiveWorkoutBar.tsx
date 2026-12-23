@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useActiveWorkout } from '../data/hooks'
 import type { Workout } from '../domain/types'
 import { formatDuration } from '../domain/units'
+import { useNow } from '../features/today/useNow'
+import { restRemaining } from '../features/workout/rest'
+import { useRest } from '../features/workout/restStore'
 import { paths } from '../paths'
 
 /** Slim "workout in progress" bar shown above the tab bar on every tab. */
@@ -16,6 +18,7 @@ export function ActiveWorkoutBar() {
 function ActiveWorkoutBarInner({ workout }: { workout: Workout }) {
   const now = useNow(1000)
   const elapsed = formatDuration((now - workout.startedAt) / 1000)
+  const rest = useSecondsLeft(workout.id, now)
   const sets = workout.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
 
   return (
@@ -29,21 +32,28 @@ function ActiveWorkoutBarInner({ workout }: { workout: Workout }) {
           <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{workout.name || 'Workout'}</span>
-        <span className="shrink-0 text-xs text-muted tabular-nums">
-          {sets} {sets === 1 ? 'set' : 'sets'} done
-        </span>
-        <span className="shrink-0 font-medium tabular-nums">{elapsed}</span>
+        {rest > 0 ? (
+          <span className="shrink-0 font-semibold text-accent tabular-nums">Rest {formatDuration(rest)}</span>
+        ) : (
+          <>
+            <span className="shrink-0 text-xs text-muted tabular-nums">
+              {sets} {sets === 1 ? 'set' : 'sets'} done
+            </span>
+            <span className="shrink-0 font-medium tabular-nums">{elapsed}</span>
+          </>
+        )}
       </Link>
     </div>
   )
 }
 
-/** Current time, refreshed every `intervalMs` (only mounted while the bar is visible). */
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs)
-    return () => clearInterval(id)
-  }, [intervalMs])
-  return now
+/** "Rest 1:49" while a rest is running, otherwise nothing. */
+export function RestLeft({ workoutId }: { workoutId: string }) {
+  const rest = useSecondsLeft(workoutId, useNow(1000))
+  return rest > 0 ? <span className="font-semibold text-accent tabular-nums">Rest {formatDuration(rest)}</span> : null
+}
+
+function useSecondsLeft(workoutId: string, now: number): number {
+  const rest = useRest(workoutId)
+  return rest ? Math.ceil(restRemaining(rest, now)) : 0
 }

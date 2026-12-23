@@ -104,7 +104,7 @@ function RelationAction({ person, pending, onAct }: { person: Person; pending: b
         <Link
           to={paths.friend(person.userId)}
           aria-label={`View ${name}'s profile`}
-          className="btn-secondary inline-flex h-10 shrink-0 items-center justify-center rounded-lg px-3 text-[13px] font-medium"
+          className="btn-secondary inline-flex h-11 shrink-0 items-center justify-center rounded-lg px-3 text-[0.8125rem] font-medium"
         >
           Friends
         </Link>

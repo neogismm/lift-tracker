@@ -23,6 +23,8 @@ export interface ExercisePickerProps {
   suggestions?: readonly ExerciseSuggestion[]
   suggestionsTitle?: string
   suggestionsHint?: string
+  /** "Tap to add" / "Tap to swap". */
+  suggestionsVerb?: string
   /** Called instead of `onSelect` when a suggested row is picked (e.g. insert after current exercise). */
   onPickSuggestion?: (exerciseId: string) => void
 }
@@ -40,6 +42,7 @@ function PickerSheet({
   suggestions,
   suggestionsTitle,
   suggestionsHint,
+  suggestionsVerb,
   onPickSuggestion,
 }: ExercisePickerProps) {
   const [creating, setCreating] = useState<{ name: string } | null>(null)
@@ -70,6 +73,7 @@ function PickerSheet({
             suggestions={suggestions}
             suggestionsTitle={suggestionsTitle}
             suggestionsHint={suggestionsHint}
+            suggestionsVerb={suggestionsVerb}
             onPick={pick}
             onPickSuggested={pickSuggested}
             onCreate={(name) => setCreating({ name })}
@@ -118,6 +122,7 @@ function PickerBody({
   suggestions = NO_SUGGESTIONS,
   suggestionsTitle = 'Suggested for this workout',
   suggestionsHint = 'Based on your history and this workout',
+  suggestionsVerb = 'add',
 }: {
   onPick: (id: string) => void
   onPickSuggested: (id: string) => void
@@ -126,6 +131,7 @@ function PickerBody({
   suggestions?: readonly ExerciseSuggestion[]
   suggestionsTitle?: string
   suggestionsHint?: string
+  suggestionsVerb?: string
 }) {
   const { all, byId } = useExercises()
   const workouts = useWorkouts()
@@ -191,9 +197,9 @@ function PickerBody({
                 <SparklesIcon />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h2 className="text-[11px] font-semibold tracking-[0.08em] text-accent uppercase">{suggestionsTitle}</h2>
-                  <span className="shrink-0 text-[11px] text-muted">Tap to add</span>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <h2 className="text-xs font-semibold tracking-[0.08em] text-accent uppercase">{suggestionsTitle}</h2>
+                  <span className="shrink-0 text-xs text-muted">Tap to {suggestionsVerb}</span>
                 </div>
                 <p className="mt-0.5 text-xs leading-snug text-muted">{suggestionsHint}</p>
               </div>
@@ -209,7 +215,7 @@ function PickerBody({
                     <ExerciseThumb exercise={exercise} />
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium">{exercise.name}</span>
+                        <span className="line-clamp-2 leading-snug font-medium">{exercise.name}</span>
                         {exercise.isCustom && <CustomBadge />}
                       </span>
                       <span className="block truncate text-xs text-muted">{suggestion.reason}</span>

@@ -14,6 +14,7 @@ import {
   countUntickedWithValues,
   currentSet,
   dragIndex,
+  fieldProblem,
   finalizeWorkout,
   formatPRValue,
   formatVolume,
@@ -21,6 +22,7 @@ import {
   groupPRsByExercise,
   insertEntryAt,
   insertSetAt,
+  invalidField,
   moveEntry,
   moveEntryTo,
   newEntry,
@@ -43,6 +45,7 @@ import {
   toLocalInputValue,
   toLocalTimeValue,
   uncompleteSet,
+  undoSwap,
   withNotes,
   workoutProgress,
   workoutVolumeKg,
@@ -207,7 +210,7 @@ describe('finish cleanup', () => {
 })
 
 describe('volume + summary', () => {
-  it('sums weight × reps of done working/failure sets, ×2 per hand, ignoring warmups/drops/others', () => {
+  it('sums weight × reps of done working/failure sets, ×2 per hand, ignoring warmups/drops/others; counts sets without warm-ups', () => {
     const w = workout(
       [
         entry(BENCH.id, [
@@ -225,7 +228,7 @@ describe('volume + summary', () => {
       { endedAt: 1_000_000 + 3_600_000 },
     )
     expect(workoutVolumeKg(w, byId)).toBe(500 + 300 + 400 + 50)
-    expect(summarizeWorkout(w, byId)).toEqual({ durationMs: 3_600_000, sets: 10, volumeKg: 1250 })
+    expect(summarizeWorkout(w, byId)).toEqual({ durationMs: 3_600_000, sets: 9, volumeKg: 1250 })
   })
 
   it('formats volume and PR values in the user unit', () => {
@@ -503,5 +506,57 @@ describe('summary PR grouping', () => {
       { exerciseId: 'squat', prs: [pr('squat', 'e1rm')] },
     ])
     expect(groupPRsByExercise([])).toEqual([])
+  })
+})
+
+describe('undoing a swap', () => {
+  const before = entry(BENCH.id, [set({ weightKg: 100, reps: 5, done: true }), set({})])
+
+  it('keeps sets logged since when the kind is the same', () => {
+    const swapped = swapExercise(before, 'weight_reps', DB_PRESS)
+    const later = { ...swapped, sets: swapped.sets.map((s) => ({ ...s, weightKg: 30, reps: 9, done: true })) }
+    const [undone] = undoSwap(workout([later]), before, true).exercises
+    expect(undone).toEqual({ ...later, exerciseId: BENCH.id })
+  })
+
+  it('brings cleared sets back, beside the new exercise if that has logged sets', () => {
+    const swapped = swapExercise(before, 'weight_reps', PLANK)
+    expect(swapped.sets.every((s) => !s.done)).toBe(true)
+    expect(undoSwap(workout([swapped]), before, false).exercises).toEqual([before])
+
+    const noted = { ...swapped, notes: 'left shoulder' }
+    expect(undoSwap(workout([noted]), before, false).exercises).toEqual([{ ...before, notes: 'left shoulder' }])
+
+    const later = { ...swapped, sets: [{ ...swapped.sets[0], seconds: 60, done: true }] }
+    const both = undoSwap(workout([later]), before, false).exercises
+    expect(both.map((e) => e.exerciseId)).toEqual([BENCH.id, PLANK.id])
+    expect(both[1]).toEqual(later)
+    expect(new Set(both.flatMap((e) => [e.id, ...e.sets.map((s) => s.id)])).size).toBe(5)
+  })
+})
+
+describe('values a set can hold', () => {
+  it('rejects zero, missing and impossibly high values', () => {
+    expect(invalidField({ weightKg: 60, reps: 8 }, 'weight_reps')).toBeUndefined()
+    expect(invalidField({ weightKg: 60, reps: 0 }, 'weight_reps')).toBe('reps')
+    expect(invalidField({ weightKg: 9999, reps: 8 }, 'weight_reps')).toBe('weightKg')
+    expect(invalidField({ weightKg: 1000, reps: 999 }, 'weight_reps')).toBeUndefined()
+    expect(invalidField({ reps: 8 }, 'weight_reps')).toBe('weightKg')
+    expect(invalidField({ seconds: 0 }, 'duration')).toBe('seconds')
+  })
+
+  it('allows an empty bar, bodyweight only and assistance', () => {
+    expect(invalidField({ weightKg: 0, reps: 8 }, 'weight_reps')).toBeUndefined()
+    expect(invalidField({ reps: 8 }, 'bodyweight_reps')).toBeUndefined()
+    expect(invalidField({ weightKg: -20, reps: 8 }, 'bodyweight_reps')).toBeUndefined()
+  })
+
+  it('says what is wrong', () => {
+    expect(fieldProblem('reps', 0, 'kg')).toBe('Enter 1 to 999 reps')
+    expect(fieldProblem('weightKg', 9999, 'kg')).toBe('1,000 kg is the most you can log')
+    expect(fieldProblem('weightKg', undefined, 'kg')).toBe('Enter a weight')
+    // 1000 kg is 2204.6 lb: the limit it names has to be accepted.
+    expect(fieldProblem('weightKg', 5000, 'lb')).toBe('2,204 lb is the most you can log')
+    expect(invalidField({ weightKg: unitToKg(2204, 'lb'), reps: 1 }, 'weight_reps')).toBeUndefined()
   })
 })

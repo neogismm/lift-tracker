@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { RestLeft } from '../components/ActiveWorkoutBar'
 import { Button, Card, Page, PageHeader } from '../components/ui'
 import { store, useActiveWorkout, useRoutines, useSettings, useWorkouts } from '../data/hooks'
 import { nextRoutineDay } from '../domain/rotation'
+import { changeWeeklyTarget } from '../domain/streak'
 import type { Routine, RoutineDay, Workout } from '../domain/types'
 import { BodyweightTodayRow } from '../features/bodyweight/BodyweightCard'
 import { CoverageCard } from '../features/today/CoverageCard'
@@ -15,6 +17,7 @@ import { doneSetCount, greeting, pickRoutine, weeklyTargetOf } from '../features
 import { useNow } from '../features/today/useNow'
 import { WeeklyCard } from '../features/today/WeeklyCard'
 import { WeeklyTargetSheet } from '../features/today/WeeklyTargetSheet'
+import { setRest } from '../features/workout/restStore'
 import { paths } from '../paths'
 
 /** A workout the user asked to start; built at confirm time so `startedAt` is accurate. */
@@ -80,6 +83,7 @@ export default function Home() {
   return (
     <>
       <PageHeader
+        pageTitle="Today"
         title={
           <span className="flex items-baseline gap-2">
             Today
@@ -89,7 +93,7 @@ export default function Home() {
           </span>
         }
         actions={
-          <Link to={paths.settings()} aria-label="Settings" className="-mr-2 flex h-10 w-10 items-center justify-center rounded-lg text-muted active:bg-surface-2">
+          <Link to={paths.settings()} aria-label="Settings" className="-mr-2.5 flex h-11 w-11 items-center justify-center rounded-lg text-muted active:bg-surface-2">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
@@ -116,13 +120,13 @@ export default function Home() {
                 Discard
               </Button>
             </div>
-            <p className="mt-1 text-sm text-muted tabular-nums">
-              {logged} {logged === 1 ? 'set' : 'sets'} logged
+            <p className="mt-1 flex justify-between gap-2 text-sm text-muted tabular-nums">
+              <span>{logged} {logged === 1 ? 'set' : 'sets'} logged · started at {new Date(active.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+              <RestLeft workoutId={active.id} />
             </p>
             <Button variant="primary" size="lg" className="mt-4 w-full" onClick={resumeActive}>
               <span className="truncate">Resume {active.name}</span>
             </Button>
-            {alternatives}
           </Card>
         ) : routine ? (
           <RoutineCard
@@ -157,7 +161,13 @@ export default function Home() {
           </p>
         ) : (
           <>
-            <WeeklyCard workouts={workouts} now={now} target={weeklyTarget} onOpen={() => setTargetOpen(true)} />
+            <WeeklyCard
+              workouts={workouts}
+              now={now}
+              target={weeklyTarget}
+              pastTargets={settings.pastWeeklyTargets}
+              onOpen={() => setTargetOpen(true)}
+            />
             <CoverageCard />
           </>
         )}
@@ -181,7 +191,7 @@ export default function Home() {
         target={weeklyTarget}
         onSelect={(n) => {
           setTargetOpen(false)
-          store.updateSettings({ weeklyTarget: n })
+          store.updateSettings(changeWeeklyTarget(settings, n, Date.now()))
         }}
         onClose={() => setTargetOpen(false)}
       />
@@ -200,7 +210,10 @@ export default function Home() {
             const request = conflict?.request
             setConflict(null)
             if (request) beginWorkout(store, request.build(Date.now()), navigate, active.id)
-            else store.deleteWorkout(active.id)
+            else {
+              setRest(active.id, null)
+              store.deleteWorkout(active.id)
+            }
           }}
           onClose={() => setConflict(null)}
         />

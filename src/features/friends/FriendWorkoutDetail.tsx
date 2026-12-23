@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router'
 import { Avatar } from './Avatar'
 import { Card } from '../../components/ui'
-import { detectAllPRs } from '../../domain/analytics'
+import { detectAllPRs, prExerciseCount } from '../../domain/analytics'
 import type { Exercise, ExerciseKind, Unit, Workout } from '../../domain/types'
 import { profileName } from '../../domain/social'
 import type { Person } from '../../domain/social'
@@ -33,6 +33,7 @@ export function FriendWorkoutDetail({
   const s = useMemo(() => summarizeWorkout(workout, exercisesById), [workout, exercisesById])
   const prs = useMemo(() => detectAllPRs(workouts, exercisesById).get(workout.id) ?? [], [workouts, exercisesById, workout.id])
   const prSetIds = useMemo(() => new Set(prs.map((pr) => pr.setId)), [prs])
+  const prCount = prExerciseCount(prs)
   const name = (id: string) => exercisesById.get(id)?.name ?? 'Unknown exercise'
 
   return (
@@ -53,7 +54,7 @@ export function FriendWorkoutDetail({
         </Link>
       </Card>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="stat-grid">
         <StatTile label="Duration" value={formatMinutes(s.durationMs / 60_000)} />
         <StatTile label="Volume" value={formatVolume(s.volumeKg, unit)} />
         <StatTile label="Sets" value={String(s.sets)} />
@@ -63,7 +64,7 @@ export function FriendWorkoutDetail({
         <Card className="ring-1 ring-warning/30">
           <div className="mb-2 flex items-center gap-1.5 font-semibold text-warning">
             <TrophyIcon size={14} />
-            <span>{prs.length === 1 ? 'New personal record' : `${prs.length} new personal records`}</span>
+            <span>{prCount === 0 ? 'Most volume yet' : prCount === 1 ? 'New personal record' : `${prCount} new personal records`}</span>
           </div>
           <ul className="flex flex-col gap-2.5">
             {groupPRsByExercise(prs).map((group) => (
@@ -94,7 +95,7 @@ export function FriendWorkoutDetail({
           <Card key={entry.id} className="px-3 pt-3 pb-1.5">
             <div className="flex items-center gap-2.5">
               {exercise && <ExerciseThumb exercise={exercise} />}
-              <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em]">{name(entry.exerciseId)}</h2>
+              <h2 className="line-clamp-2 min-w-0 flex-1 text-[0.9375rem] font-semibold tracking-[-0.01em]">{name(entry.exerciseId)}</h2>
             </div>
             {rows.length === 0 ? (
               <p className="py-3 text-sm text-muted">No sets logged.</p>

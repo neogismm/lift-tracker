@@ -25,8 +25,8 @@ export function DraftNumberInput({
       type="text"
       inputMode={integer ? 'numeric' : 'decimal'}
       enterKeyHint="done"
-      className={`h-10 rounded-lg border bg-surface-2 px-2 text-center tabular-nums text-text placeholder:text-muted focus:outline-none aria-[invalid=true]:border-danger ${
-        props['aria-invalid'] ? '' : 'border-border focus:border-accent'
+      className={`h-11 rounded-lg border bg-surface-2 px-2 text-center tabular-nums text-text placeholder:text-muted focus:outline-none aria-[invalid=true]:border-danger ${
+        props['aria-invalid'] ? '' : 'border-field focus:border-accent'
       } ${className}`}
       value={text ?? (value == null ? '' : String(value))}
       onFocus={(e) => {

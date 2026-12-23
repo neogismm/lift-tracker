@@ -1,8 +1,9 @@
 // The Bodyweight screen's sections: overview, trend chart and history.
 import { lazy, Suspense, useMemo, useState } from 'react'
+import { onRadioKeyDown, radioTabIndex } from '../../components/radioKeys'
 import { Button, Card, Spinner } from '../../components/ui'
 import type { BodyweightEntry, Unit } from '../../domain/types'
-import { displayWeight, formatNumber } from '../../domain/units'
+import { displayWeight, formatNumber, readableWeight } from '../../domain/units'
 import {
   BODYWEIGHT_RANGES,
   formatBodyweight,
@@ -24,7 +25,7 @@ import {
 // Recharts is heavy; load it only when the chart shows.
 const BodyweightChart = lazy(() => import('./BodyweightChart').then((m) => ({ default: m.BodyweightChart })))
 
-const num = (kg: number, unit: Unit, decimals?: number) => (decimals == null ? formatBodyweight(kg, unit) : formatNumber(displayWeight(kg, unit), decimals))
+const num = (kg: number, unit: Unit, decimals?: number) => (decimals == null ? formatBodyweight(kg, unit) : formatNumber(readableWeight(kg, unit), decimals))
 
 /** Latest weigh-in, 7-day average, weekly rate and goal. */
 export function Overview({
@@ -56,10 +57,10 @@ export function Overview({
 
   return (
     <Card className="space-y-3">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs text-muted">{loggedToday ? 'Today' : `Last weighed ${relativeDayLabel(latest.date, now).toLowerCase()}`}</div>
-          <div className="text-[40px] leading-tight font-bold tracking-[-0.03em] tabular-nums">
+          <div className="text-[2.5rem] leading-tight font-bold tracking-[-0.03em] tabular-nums">
             {num(latest.weightKg, unit)}
             <span className="ml-1.5 text-lg font-semibold tracking-normal text-muted">{unit}</span>
           </div>
@@ -70,7 +71,7 @@ export function Overview({
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className="stat-grid text-center">
         <Stat label="7-day avg" value={average ? num(average.averageKg, unit, 1) : '–'} unit={average ? unit : undefined} />
         <Stat
           label="Per week"
@@ -80,7 +81,7 @@ export function Overview({
         />
         <button type="button" onClick={onGoal} className="rounded-lg bg-surface-2/60 px-2 py-1.5 transition-colors active:bg-border">
           {goalKg != null ? (
-            <StatBody label="Goal" value={num(goalKg, unit, 1)} unit={unit} />
+            <StatBody label="Goal" value={num(goalKg, unit)} unit={unit} />
           ) : (
             <StatBody label="Goal" value="Set" tone="text-accent" />
           )}
@@ -119,9 +120,9 @@ function StatBody({ label, value, unit, tone = '' }: { label: string; value: str
     <>
       <div className={`text-lg font-semibold tabular-nums ${tone}`}>
         {value}
-        {unit && <span className="ml-1 text-[11px] font-normal text-muted">{unit}</span>}
+        {unit && <span className="ml-1 text-xs font-normal text-muted">{unit}</span>}
       </div>
-      <div className="text-[10px] text-muted">{label}</div>
+      <div className="text-xs text-muted">{label}</div>
     </>
   )
 }
@@ -136,7 +137,7 @@ export function TrendCard({ entries, unit, goalKg, now }: { entries: BodyweightE
 
   return (
     <Card className="space-y-2 px-3 pt-3 pb-2">
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h2 className="font-semibold">Trend</h2>
         <RangePicker value={range} onChange={setRange} />
       </div>
@@ -161,7 +162,7 @@ export function TrendCard({ entries, unit, goalKg, now }: { entries: BodyweightE
         </Suspense>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 pb-1 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 pb-1 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-muted/60" />
           Weigh-in
@@ -183,7 +184,7 @@ export function TrendCard({ entries, unit, goalKg, now }: { entries: BodyweightE
 
 function RangePicker({ value, onChange }: { value: BodyweightRange; onChange: (value: BodyweightRange) => void }) {
   return (
-    <div role="radiogroup" aria-label="Chart range" className="flex shrink-0 rounded-lg bg-surface-2 p-0.5">
+    <div role="radiogroup" aria-label="Chart range" onKeyDown={onRadioKeyDown} className="flex max-w-full rounded-lg bg-surface-2 p-0.5">
       {BODYWEIGHT_RANGES.map((r) => {
         const active = r.value === value
         return (
@@ -192,8 +193,9 @@ function RangePicker({ value, onChange }: { value: BodyweightRange; onChange: (v
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={radioTabIndex(active)}
             onClick={() => onChange(r.value)}
-            className={`h-9 min-w-9 rounded-md px-1.5 text-xs font-medium transition-colors ${
+            className={`h-11 w-11 min-w-0 rounded-md text-xs font-medium transition-colors ${
               active ? 'bg-accent text-accent-ink' : 'text-muted active:bg-border'
             }`}
           >
@@ -231,7 +233,7 @@ export function HistoryList({
       </h2>
       {groups.map((group) => (
         <div key={group.key} className="space-y-1.5">
-          <h3 className="px-1 text-[13px] font-medium">{group.label}</h3>
+          <h3 className="px-1 text-[0.8125rem] font-medium">{group.label}</h3>
           <Card className="overflow-hidden p-0">
             <ul className="divide-y divide-border/50">
               {group.entries.map((entry) => {
@@ -245,13 +247,15 @@ export function HistoryList({
                       aria-label={`${relativeDayLabel(entry.date, now)}: ${num(entry.weightKg, unit)} ${unit}. Edit`}
                       className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left transition-colors active:bg-surface-2"
                     >
-                      <span className="min-w-0 flex-1 truncate text-sm">{relativeDayLabel(entry.date, now)}</span>
-                      <span className="w-12 shrink-0 text-right text-xs text-muted tabular-nums">
-                        {delta == null ? '' : Math.abs(delta) < 0.05 ? '±0' : formatSignedChange(delta)}
+                      <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
+                        <span className="text-sm">{relativeDayLabel(entry.date, now)}</span>
+                        <span className="text-xs text-muted tabular-nums">
+                          {delta == null ? '' : Math.abs(delta) < 0.05 ? '±0' : formatSignedChange(delta)}
+                        </span>
                       </span>
-                      <span className="w-20 shrink-0 text-right text-sm font-semibold tabular-nums">
+                      <span className="min-w-[4.5rem] shrink-0 text-right text-sm font-semibold tabular-nums">
                         {num(entry.weightKg, unit)}
-                        <span className="ml-1 text-[11px] font-normal text-muted">{unit}</span>
+                        <span className="ml-1 text-xs font-normal text-muted">{unit}</span>
                       </span>
                       <ChevronIcon />
                     </button>

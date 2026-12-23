@@ -15,22 +15,24 @@ interface Candidate {
   kind: PRKind
   value: number
   setId?: string
+  /** weight: most reps done at it. */
+  reps?: number
 }
 
 /** Values of the session that compete for a record (bodyweight "reps at weight" handled separately). */
 function candidates(exercise: Exercise, st: SessionStats): Candidate[] {
   const out: Candidate[] = []
-  const push = (kind: PRKind, ref: { value: number; setId?: string } | undefined) => {
-    if (ref) out.push({ kind, value: ref.value, setId: ref.setId })
+  const push = (kind: PRKind, ref: { value: number; setId?: string } | undefined, reps?: number) => {
+    if (ref) out.push({ kind, value: ref.value, setId: ref.setId, reps })
   }
   switch (exercise.kind) {
     case 'weight_reps':
-      push('weight', st.weight)
+      push('weight', st.weight, st.weightReps)
       push('e1rm', st.e1rm)
       if (st.volume != null) push('volume', { value: st.volume })
       break
     case 'bodyweight_reps':
-      push('weight', st.weight)
+      push('weight', st.weight, st.weightReps)
       push('reps', st.reps)
       break
     case 'duration':
@@ -45,8 +47,10 @@ function candidates(exercise: Exercise, st: SessionStats): Candidate[] {
 }
 
 export class ExerciseBests {
-  /** Current all-time best per kind (earliest wins on ties). */
+  /** Current all-time best per kind. Ties: the earliest wins, but the same weight for more reps takes over. */
   readonly records = new Map<PRKind, PersonalRecord>()
+  /** Reps of the weight record's set. */
+  private weightReps = 0
   /** bodyweight_reps: most reps ever done at each added weight. */
   private readonly repsAtWeight = new Map<number, { weightKg: number; reps: number }>()
   readonly exercise: Exercise
@@ -92,12 +96,16 @@ export class ExerciseBests {
   add(st: SessionStats): void {
     for (const c of candidates(this.exercise, st)) {
       const prev = this.records.get(c.kind)
-      if (!prev || beats(c.kind, c.value, prev.value)) {
+      const better = !prev || beats(c.kind, c.value, prev.value)
+      const moreReps =
+        c.kind === 'weight' && prev != null && Math.abs(c.value - prev.value) <= EPS && (c.reps ?? 0) > this.weightReps
+      if (better || moreReps) {
+        if (c.kind === 'weight') this.weightReps = c.reps ?? 0
         this.records.set(c.kind, {
           exerciseId: this.exercise.id,
           kind: c.kind,
-          value: c.value,
-          previous: prev?.value,
+          value: moreReps ? prev.value : c.value,
+          previous: moreReps ? prev.previous : prev?.value,
           workoutId: st.workoutId,
           setId: c.setId,
           date: st.date,

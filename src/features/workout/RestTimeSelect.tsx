@@ -28,7 +28,7 @@ export function RestTimeSelect({
       aria-label={ariaLabel}
       value={String(current)}
       onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
-      className="h-10 rounded-lg border border-border bg-surface-2 px-3 text-sm text-text tabular-nums focus:border-accent focus:outline-none"
+      className="h-11 rounded-lg border border-field bg-surface-2 px-3 text-sm text-text tabular-nums focus:border-accent focus:outline-none"
     >
       {allowDefault && <option value="">Default ({formatRest(defaultSeconds)})</option>}
       {choices.map((s) => (

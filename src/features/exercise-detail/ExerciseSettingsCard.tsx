@@ -97,7 +97,7 @@ export function ExerciseSettingsCard({ exercise }: { exercise: Exercise }) {
             focused.current = false
             flushNotes()
           }}
-          className="block w-full resize-y rounded-lg border border-border bg-surface-2 px-3 py-2 text-text placeholder:text-muted focus:border-accent focus:outline-none"
+          className="block w-full resize-y rounded-lg border border-field bg-surface-2 px-3 py-2 text-text placeholder:text-muted focus:border-accent focus:outline-none"
         />
       </div>
 

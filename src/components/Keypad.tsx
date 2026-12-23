@@ -29,7 +29,7 @@ function KeyButton({ label, onClick, children }: { label?: string; onClick: () =
     <button
       type="button"
       aria-label={label}
-      className="flex h-12 items-center justify-center rounded-xl bg-surface-2/60 text-[23px] font-medium tabular-nums active:bg-border"
+      className="flex h-12 items-center justify-center rounded-xl bg-surface-2/60 text-[1.4375rem] font-medium tabular-nums active:bg-border"
       onClick={onClick}
     >
       {children}

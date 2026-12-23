@@ -2,7 +2,10 @@ import { Sheet } from '../../components/ui'
 import type { Exercise } from '../../domain/types'
 import { CustomExerciseForm } from './CustomExerciseForm'
 
-/** Bottom sheet wrapper around CustomExerciseForm (create when `exercise` is undefined). */
+/**
+ * Bottom sheet wrapper around CustomExerciseForm (create when `exercise` is undefined). Saving and deleting
+ * close it, unless `onSaved` / `onDeleted` is given: then that decides where to go.
+ */
 export function CustomExerciseSheet({
   open,
   exercise,
@@ -25,14 +28,8 @@ export function CustomExerciseSheet({
         exercise={exercise}
         initialName={initialName}
         onCancel={onClose}
-        onSaved={(e) => {
-          onSaved?.(e)
-          onClose()
-        }}
-        onDeleted={() => {
-          onDeleted?.()
-          onClose()
-        }}
+        onSaved={onSaved ?? onClose}
+        onDeleted={onDeleted ?? onClose}
       />
     </Sheet>
   )

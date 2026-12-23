@@ -140,7 +140,8 @@ export type RoutineAction =
   | { type: 'renameDay'; dayId: string; name: string }
   | { type: 'removeDay'; dayId: string }
   | { type: 'moveDay'; dayId: string; delta: number }
-  | { type: 'addExercise'; dayId: string; exercise: RoutineExercise }
+  /** At the end, or at `index` (undoing a removal). */
+  | { type: 'addExercise'; dayId: string; exercise: RoutineExercise; index?: number }
   | { type: 'removeExercise'; dayId: string; rowId: string }
   | { type: 'moveExercise'; dayId: string; rowId: string; delta: number }
   | { type: 'updateExercise'; dayId: string; rowId: string; patch: ExercisePatch }
@@ -199,7 +200,10 @@ export function routineReducer(state: Routine, action: RoutineAction): Routine {
       return days === state.days ? state : { ...state, days }
     }
     case 'addExercise':
-      return mapDay(state, action.dayId, (d) => ({ ...d, exercises: [...d.exercises, normalizeExercise(action.exercise)] }))
+      return mapDay(state, action.dayId, (d) => ({
+        ...d,
+        exercises: d.exercises.toSpliced(action.index ?? d.exercises.length, 0, normalizeExercise(action.exercise)),
+      }))
     case 'removeExercise':
       return mapDay(state, action.dayId, (d) => {
         const exercises = d.exercises.filter((e) => e.id !== action.rowId)

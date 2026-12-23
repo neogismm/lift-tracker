@@ -3,7 +3,7 @@ import { getExerciseSessions, workingSets, type ExerciseSession } from '../../do
 import { suggestNext, type ProgressionTarget, type Suggestion, type SuggestInput } from '../../domain/progression'
 import { deltaLabel } from '../../domain/progression/format'
 import type { Exercise, ExerciseKind, ExerciseMeta, RoutineDay, RoutineExercise, Settings, Unit, Workout } from '../../domain/types'
-import { displayWeight, formatDistance, formatDuration, formatNumber, stepFor } from '../../domain/units'
+import { displayWeight, formatDistance, formatDuration, formatNumber, formatWeight, readableWeight, stepFor } from '../../domain/units'
 import { targetLabel } from './summary'
 
 export interface ExercisePreview {
@@ -42,7 +42,7 @@ function valuesLabel(values: number[]): string {
 
 /** The load part of a preview: "62.5", "BW", "+5 kg", "10 kg", or null when unloaded. */
 function loadPrefix(weightKg: number, kind: ExerciseKind, unit: Unit): string | null {
-  const w = displayWeight(weightKg, unit)
+  const w = readableWeight(weightKg, unit)
   if (kind === 'bodyweight_reps') {
     if (w === 0) return 'BW'
     return w > 0 ? `+${formatNumber(w)} ${unit}` : `−${formatNumber(-w)} ${unit}`
@@ -79,11 +79,12 @@ function nextLabel(suggestion: Suggestion, lastTopKg: number, kind: ExerciseKind
   const suggestedTop = Math.max(...suggestion.sets.map((s) => s.weightKg ?? 0))
   const last = displayWeight(lastTopKg, unit)
   const next = displayWeight(suggestedTop, unit)
-  if (Math.abs(next - last) > 0.005) {
+  // Under half a step is only unit rounding (137.8 → 140 lb), not a change of load.
+  if (Math.abs(next - last) >= Math.max(0.005, step / 2)) {
     // A delta only makes sense when last time sat on the step grid; otherwise show the new weight
     // (e.g. right after a kg ↔ lb switch), matching how the logger phrases it.
     const onGrid = step > 0 && Math.abs(last / step - Math.round(last / step)) < 0.01
-    return onGrid ? deltaLabel(next - last, unit) : `${formatNumber(next)} ${unit}`
+    return onGrid ? deltaLabel(next - last, unit) : formatWeight(suggestedTop, unit)
   }
 
   const values = suggestion.sets.map((s) => (kind === 'duration' ? s.seconds : s.reps)).filter(num)

@@ -4,7 +4,8 @@ import { store, useData } from '../../data/hooks'
 import { exerciseTrend } from '../../domain/analytics'
 import type { Exercise, ExerciseGoal, ExerciseMeta, Unit, Workout } from '../../domain/types'
 import { formatWeight } from '../../domain/units'
-import { formatDate, formatMonth } from '../history/format'
+import { formatDate, formatLoad, formatMonth } from '../history/format'
+import { useToday } from '../today/useNow'
 import { goalStatus, projectGoalDate, type GoalProjection, type TrendSample } from './goal'
 import { GoalSheet } from './GoalSheet'
 
@@ -22,8 +23,7 @@ export function GoalCard({
 }) {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
-  // Stable "now" so the projection text doesn't shift on every render.
-  const [now] = useState(() => Date.now())
+  const now = useToday()
   const meta = useData().exerciseMeta[exercise.id]
 
   const status = useMemo(() => (goal ? goalStatus(workouts, exercise.id, goal) : undefined), [workouts, exercise.id, goal])
@@ -119,7 +119,7 @@ export function GoalCard({
                     <div className="truncate text-base font-semibold tabular-nums">
                       {formatWeight(status.best.weightKg, unit)} × {status.best.reps}
                     </div>
-                    <div className="truncate text-xs tabular-nums text-muted">e1RM {formatWeight(status.best.e1rmKg, unit)}</div>
+                    <div className="truncate text-xs tabular-nums text-muted">e1RM {formatLoad(status.best.e1rmKg, unit, false, 1)}</div>
                   </>
                 ) : (
                   <div className="text-sm text-muted">No recent sessions</div>

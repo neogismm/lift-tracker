@@ -2,6 +2,7 @@
 import {
   memo,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -9,8 +10,12 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { canAnimate } from './motion'
+import { onRadioKeyDown, radioTabIndex } from './radioKeys'
+import { forgetSheet, pushSheet } from './sheetStack'
+import { usePageTitle } from './usePageTitle'
 import { useSheetDrag } from './useSheetDrag'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -29,7 +34,7 @@ export function Button({
   className = '',
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' | 'lg' }) {
-  const sizeClass = size === 'sm' ? 'h-10 px-3 text-[13px]' : size === 'lg' ? 'h-12 px-5 text-base' : 'h-10 px-4 text-sm'
+  const sizeClass = size === 'sm' ? 'h-11 px-3 text-[0.8125rem]' : size === 'lg' ? 'h-12 px-5 text-base' : 'h-11 px-4 text-sm'
   return (
     <button
       type="button"
@@ -47,23 +52,27 @@ export function Card({ className = '', children }: { className?: string; childre
 /**
  * Sticky screen header. `large` renders an iOS-style large title under a compact bar that holds the
  * back button and actions (good for top-level screens); the default is one tight row.
+ * Also names the browser tab: `pageTitle` when `title` isn't plain text.
  */
 export function PageHeader({
   title,
+  pageTitle = typeof title === 'string' ? title : undefined,
   back,
   actions,
   large = false,
 }: {
   title: ReactNode
+  pageTitle?: string
   back?: boolean
   actions?: ReactNode
   large?: boolean
 }) {
   const navigate = useNavigate()
+  usePageTitle(pageTitle)
   const backButton = back ? (
     <button
       aria-label="Back"
-      className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
+      className="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
       onClick={() => navigate(-1)}
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -82,13 +91,13 @@ export function PageHeader({
             {actions}
           </div>
           <div className="mx-auto max-w-2xl px-4 pb-2.5">
-            <h1 className="truncate text-[30px] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
+            <h1 className="truncate text-[1.875rem] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
           </div>
         </>
       ) : (
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
           {backButton}
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.015em]">{title}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-[1.0625rem] font-semibold tracking-[-0.015em]">{title}</h1>
           {actions}
         </div>
       )}
@@ -104,7 +113,7 @@ export function Page({ children, className = '' }: { children: ReactNode; classN
 export function TextInput({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={`h-10 w-full rounded-lg border border-border bg-surface-2 px-3 text-text transition-[border-color,box-shadow] placeholder:text-muted/70 focus:border-accent focus:outline-none ${className}`}
+      className={`h-11 w-full rounded-lg border border-field bg-surface-2 px-3 text-text transition-[border-color,box-shadow] placeholder:text-muted/70 focus:border-accent focus:outline-none ${className}`}
       {...props}
     />
   )
@@ -133,7 +142,7 @@ export function NumberInput({
     <input
       type="text"
       inputMode="decimal"
-      className={`h-10 w-full rounded-lg border border-border bg-surface-2 px-2 text-center tabular-nums text-text transition-[border-color,box-shadow] placeholder:text-muted/70 focus:border-accent focus:outline-none ${className}`}
+      className={`h-11 w-full rounded-lg border border-field bg-surface-2 px-2 text-center tabular-nums text-text transition-[border-color,box-shadow] placeholder:text-muted/70 focus:border-accent focus:outline-none ${className}`}
       value={shown}
       onChange={(e) => {
         const raw = e.target.value.replace(',', '.')
@@ -169,7 +178,8 @@ const Frozen = memo(
 /**
  * Bottom sheet on phones, centered dialog on wide screens. Slides in, and out again on close.
  * On touch screens the whole sheet can be swiped down to dismiss — from the header, or from content
- * that is scrolled to the top; the body keeps its own scrolling. Escape and the backdrop also close it.
+ * that is scrolled to the top; the body keeps its own scrolling. Escape, Back and the backdrop also
+ * close it. While it is open it holds the focus, and the page behind it is inert (see sheetStack.ts).
  */
 export function Sheet({
   open,
@@ -191,6 +201,7 @@ export function Sheet({
     setClosing(!open && canAnimate())
   }
 
+  const hostRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
 
@@ -202,17 +213,26 @@ export function Sheet({
     return () => clearTimeout(t)
   }, [closing])
 
+  const close = useEffectEvent(onClose)
   useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+    if (!open || !hostRef.current || !panelRef.current) return
+    return pushSheet(hostRef.current, panelRef.current, () => close())
+  }, [open])
+  const shown = open || closing
+  useEffect(() => {
+    const host = hostRef.current
+    return () => {
+      if (host) forgetSheet(host)
+    }
+  }, [shown])
 
-  if (!open && !closing) return null
+  if (!shown) return null
   const exiting = !open
-  return (
+  // On <body>, so the rest of the app can be made inert.
+  return createPortal(
     <div
+      ref={hostRef}
+      data-sheet=""
       // Cover the visible viewport only: `inset-0` would put the lower half behind the keyboard.
       className={`fixed inset-x-0 z-50 flex items-end justify-center bg-scrim sm:items-center ${
         exiting ? 'pointer-events-none animate-backdrop-out' : 'animate-backdrop-in'
@@ -223,9 +243,10 @@ export function Sheet({
       <div
         ref={panelRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={title != null ? titleId : undefined}
-        className={`pb-safe sheet-panel flex w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-sheet sm:rounded-2xl ${
+        className={`pb-safe sheet-panel flex w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-sheet outline-none sm:rounded-2xl ${
           exiting ? 'animate-sheet-out sm:animate-dialog-out' : 'animate-sheet-in sm:animate-dialog-in'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -236,12 +257,12 @@ export function Sheet({
             <span aria-hidden className="h-1 w-10 rounded-full bg-border" />
           </div>
           <div className="flex items-center justify-between gap-2 border-b border-border/50 px-4 pt-1.5 pb-3 sm:pt-3">
-            <div id={titleId} className="min-w-0 flex-1 truncate font-semibold">
+            <div id={titleId} className="line-clamp-2 min-w-0 flex-1 font-semibold">
               <Frozen frozen={exiting}>{title}</Frozen>
             </div>
             <button
               aria-label="Close"
-              className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
+              className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface-2"
               onClick={onClose}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -254,7 +275,8 @@ export function Sheet({
           <Frozen frozen={exiting}>{children}</Frozen>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -287,7 +309,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <div className="text-[15px] font-semibold">{title}</div>
+      <div className="text-[0.9375rem] font-semibold">{title}</div>
       {children && <div className="max-w-xs text-sm leading-relaxed text-muted">{children}</div>}
     </div>
   )
@@ -326,7 +348,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-semibold whitespace-nowrap ${badgeToneClass[tone]} ${className}`}
+      className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-semibold whitespace-nowrap ${badgeToneClass[tone]} ${className}`}
     >
       {children}
     </span>
@@ -343,7 +365,7 @@ export function ProgressRing({
   stroke = 5,
   label,
   className = '',
-  trackClassName = 'text-border/70',
+  trackClassName = 'text-field',
   indicatorClassName = 'text-accent',
   children,
 }: {
@@ -392,7 +414,7 @@ export function ProgressRing({
   )
 }
 
-/** Accessible on/off switch (`role="switch"`). The 48×40 px hit area is thumb-friendly. */
+/** Accessible on/off switch (`role="switch"`). The 48×44 px hit area is thumb-friendly. */
 export function Switch({
   checked,
   onChange,
@@ -414,11 +436,11 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`inline-flex h-10 w-12 shrink-0 items-center justify-center rounded-full transition-opacity active:opacity-80 disabled:pointer-events-none disabled:opacity-40 ${className}`}
+      className={`inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-full transition-opacity active:opacity-80 disabled:pointer-events-none disabled:opacity-40 ${className}`}
     >
       <span
         aria-hidden
-        className={`relative h-6 w-11 rounded-full transition-colors duration-200 ${checked ? 'bg-accent' : 'border border-border bg-surface-2'}`}
+        className={`relative h-6 w-11 rounded-full transition-colors duration-200 ${checked ? 'bg-accent' : 'border border-field bg-surface-2'}`}
       >
         <span
           className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ${
@@ -432,7 +454,7 @@ export function Switch({
 
 /**
  * Segmented radio group with a sliding selection pill. `tone="subtle"` is the quiet chart-range
- * style; `tone="accent"` is the lime settings style. Segments are 40px tall for thumbs.
+ * style; `tone="accent"` is the lime settings style. Segments are 44px tall for thumbs.
  */
 export function SegmentedControl<T extends string>({
   options,
@@ -463,6 +485,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      onKeyDown={onRadioKeyDown}
       className={`relative grid shrink-0 rounded-lg bg-surface-2 ${pad} ${className}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(${minColumn}, 1fr))` }}
     >
@@ -479,8 +502,9 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={radioTabIndex(active)}
             onClick={() => onChange(o.value)}
-            className={`relative z-10 h-10 rounded-md font-medium whitespace-nowrap transition-colors duration-200 ${
+            className={`relative z-10 h-11 rounded-md font-medium whitespace-nowrap transition-colors duration-200 ${
               size === 'sm' ? 'px-2 text-xs' : 'px-3 text-sm'
             } ${active ? activeTone : 'text-muted active:text-text'}`}
           >

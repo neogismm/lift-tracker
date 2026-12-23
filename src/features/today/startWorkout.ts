@@ -2,7 +2,10 @@
 import { newId } from '../../domain/ids'
 import type { Routine, RoutineDay, RoutineExercise, Workout, WorkoutExercise, WorkoutSet } from '../../domain/types'
 import type { Store } from '../../data/store'
+import { isAutoName } from '../../domain/workoutName'
 import { paths } from '../../paths'
+import { setRest } from '../workout/restStore'
+import { partOfDay } from './summary'
 
 /** Empty working set: no values, so the logger shows suggestion/previous as placeholders. */
 function emptyWorkingSet(): WorkoutSet {
@@ -47,10 +50,33 @@ export function workoutFromRoutineDay(routine: Routine, day: RoutineDay, now: nu
 
 /** "Morning workout" / "Afternoon workout" / "Evening workout" by local time of `now`. */
 export function emptyWorkoutName(now: number): string {
-  const h = new Date(now).getHours()
-  if (h >= 5 && h < 12) return 'Morning workout'
-  if (h >= 12 && h < 17) return 'Afternoon workout'
-  return 'Evening workout'
+  const part = partOfDay(now)
+  return `${part[0].toUpperCase()}${part.slice(1)} workout`
+}
+
+/**
+ * A new in-progress workout with the exercises, targets and set counts of a finished one. No values:
+ * the logger suggests them from history. It counts for the same routine day, if that still exists.
+ */
+export function workoutFromPast(past: Workout, routines: readonly Routine[], now: number): Workout {
+  const inRoutine = routines.some((r) => r.id === past.routineId && r.days.some((d) => d.id === past.routineDayId))
+  return compact({
+    id: newId(),
+    name: isAutoName(past.name) ? emptyWorkoutName(now) : past.name,
+    routineId: inRoutine ? past.routineId : undefined,
+    routineDayId: inRoutine ? past.routineDayId : undefined,
+    startedAt: now,
+    exercises: past.exercises.map((e) =>
+      compact({
+        id: newId(),
+        exerciseId: e.exerciseId,
+        routineExerciseId: inRoutine ? e.routineExerciseId : undefined,
+        target: e.target,
+        sets: e.sets.map((s) => ({ id: newId(), type: s.type, done: false })),
+      }),
+    ),
+    updatedAt: now,
+  })
 }
 
 /** A new in-progress workout with no exercises. */
@@ -68,7 +94,10 @@ export function beginWorkout(
   navigate: (to: string) => void,
   replaceId?: string,
 ): void {
-  if (replaceId && replaceId !== workout.id) store.deleteWorkout(replaceId)
+  if (replaceId && replaceId !== workout.id) {
+    setRest(replaceId, null)
+    store.deleteWorkout(replaceId)
+  }
   store.saveWorkout(workout)
   navigate(paths.workout(workout.id))
 }

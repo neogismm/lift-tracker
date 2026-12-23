@@ -1,4 +1,4 @@
-import type { Workout } from '../../domain/types'
+import type { PastWeeklyTarget, Workout } from '../../domain/types'
 import { weeklyStreak } from '../../domain/streak'
 import { trainedDaysThisWeek, workoutsThisWeek } from './summary'
 
@@ -11,16 +11,19 @@ export function WeeklyCard({
   workouts,
   now,
   target,
+  pastTargets,
   onOpen,
 }: {
   workouts: Workout[]
   now: number
   target: number
+  /** Targets of earlier weeks (Settings.pastWeeklyTargets). */
+  pastTargets?: PastWeeklyTarget[]
   onOpen: () => void
 }) {
   const done = workoutsThisWeek(workouts, now).length
   const trained = trainedDaysThisWeek(workouts, now)
-  const streak = weeklyStreak(workouts, target, now)
+  const streak = weeklyStreak(workouts, target, now, pastTargets)
   const today = (new Date(now).getDay() + 6) % 7
   const met = done >= target
   const ratio = target > 0 ? Math.min(1, done / target) : 0
@@ -35,7 +38,7 @@ export function WeeklyCard({
       <div className="flex items-center gap-3.5">
         <div className="relative h-14 w-14 shrink-0">
           <svg viewBox="0 0 52 52" className="h-14 w-14 -rotate-90" aria-hidden="true">
-            <circle cx="26" cy="26" r={RING_R} fill="none" strokeWidth="5" className="stroke-surface-2" />
+            <circle cx="26" cy="26" r={RING_R} fill="none" strokeWidth="5" className="stroke-field" />
             <circle
               cx="26"
               cy="26"
@@ -54,9 +57,8 @@ export function WeeklyCard({
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="text-xs text-muted">This week</div>
-          <div className="text-lg leading-tight font-semibold">
-            {done} of {target} <span className="text-sm font-normal text-muted">{target === 1 ? 'workout' : 'workouts'}</span>
+          <div className="text-[0.9375rem] leading-tight font-semibold">
+            {met ? 'Weekly target met' : `${target - done} more ${target - done === 1 ? 'workout' : 'workouts'} this week`}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             <span className="inline-flex items-center gap-1">
@@ -92,7 +94,7 @@ export function WeeklyCard({
               }`}
               aria-label={trained[i] ? 'trained' : undefined}
             />
-            <span className={`text-[10px] ${i === today ? 'font-semibold text-text' : 'text-muted'}`}>{label}</span>
+            <span className={`text-xs ${i === today ? 'font-semibold text-text' : 'text-muted'}`}>{label}</span>
           </li>
         ))}
       </ol>

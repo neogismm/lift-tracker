@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ExercisePicker } from '../../components/ExercisePicker'
 import { Button, EmptyState, Page, PageHeader, Sheet } from '../../components/ui'
-import { store, useData, useExercises } from '../../data/hooks'
+import { usePageTitle } from '../../components/usePageTitle'
+import { store, useActiveWorkout, useData, useExercises } from '../../data/hooks'
 import {
   MUSCLE_GROUPS,
   detectPRs,
@@ -24,11 +25,16 @@ import { suggestWorkoutNames, workoutMuscleShares, type MuscleShare } from '../.
 import { formatDuration, stepFor } from '../../domain/units'
 import { paths } from '../../paths'
 import type { ExerciseFilter } from '../exercises/search'
+import { linkToRoutine, routineFromWorkout } from '../routine-sync/sync'
+import { DiscardSheet } from '../today/DiscardSheet'
+import { beginWorkout, workoutFromPast } from '../today/startWorkout'
+import { useNow, useToday } from '../today/useNow'
 import { ChoiceDialog, NotesSheet, type DialogSpec } from './dialogs'
 import { DotsIcon, ExerciseCard, GripIcon, MenuList, type EntryContext, type WorkoutApi } from './ExerciseCard'
 import { ValueField } from './fields'
 import {
   countDoneSets,
+  workingSetCount,
   countUntickedWithValues,
   currentSet,
   effectiveTarget,
@@ -47,6 +53,7 @@ import {
   removeEntry,
   resolveRow,
   swapExercise,
+  undoSwap,
   targetLine,
   toLocalDateValue,
   toLocalTimeValue,
@@ -65,6 +72,7 @@ import { WorkoutSummary } from './Summary'
 import { UndoToast } from './UndoToast'
 import { useExerciseDrag } from './useExerciseDrag'
 import { useRestTimer } from './useRestTimer'
+import { getSetRow } from './setRowRegistry'
 import { useRevealSet } from './useRevealSet'
 import { useUndoNotice } from './useUndoNotice'
 import { useWakeLock } from './useWakeLock'
@@ -131,7 +139,8 @@ type PickerState = { mode: 'add'; filter?: Partial<ExerciseFilter> } | { mode: '
 /** `/workout/:id` — live logger (no endedAt) and editor for finished workouts. */
 export function WorkoutScreen({ id }: { id: string }) {
   const navigate = useNavigate()
-  const { settings, workouts, exerciseMeta } = useData()
+  const { settings, workouts, routines, exerciseMeta } = useData()
+  const running = useActiveWorkout()
   const { byId } = useExercises()
   const draft = useWorkoutDraft(id)
   const latestWorkout = draft.latest
@@ -152,7 +161,8 @@ export function WorkoutScreen({ id }: { id: string }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [timesOpen, setTimesOpen] = useState(false)
-  const undo = useUndoNotice()
+  const [repeatOpen, setRepeatOpen] = useState(false)
+  const undo = useUndoNotice(workout)
   const restTimer = useRestTimer(id)
   const stopRest = restTimer.stop
   const { highlighted, reveal } = useRevealSet()
@@ -166,6 +176,7 @@ export function WorkoutScreen({ id }: { id: string }) {
   const [initialEntryIds] = useState(() => new Set(workout?.exercises.map((e) => e.id) ?? []))
 
   const live = workout != null && workout.endedAt == null
+  usePageTitle(summary ? 'Workout complete' : workout?.name || 'Workout')
   useWakeLock(live && summary == null)
 
   const suggestionHistory = useMemo(() => suggestionHistoryFor(workouts), [workouts])
@@ -251,9 +262,9 @@ export function WorkoutScreen({ id }: { id: string }) {
     return new Set(safeDetectPRs(workout, workouts, byId).flatMap((pr) => (pr.setId ? [pr.setId] : [])))
   }, [workout, workouts, byId])
 
-  // "Still to hit this week" works off a stable clock (the week only rolls over at midnight) and the
-  // live draft, so chips update as sets are ticked rather than waiting for the save debounce.
-  const [coverageNow] = useState(() => Date.now())
+  // "Still to hit this week" works off a clock that only moves at midnight, and the live
+  // draft, so chips update as sets are ticked rather than waiting for the save debounce.
+  const coverageNow = useToday()
   const coverageWorkouts = useMemo(
     () => (workout ? withLiveWorkout(workouts, workout) : workouts),
     [workouts, workout],
@@ -305,7 +316,7 @@ export function WorkoutScreen({ id }: { id: string }) {
     if (!current) return
     const isLive = current.endedAt == null
 
-    const complete = (logUnticked: boolean) => {
+    const complete = (logUnticked: boolean, endAt?: number) => {
       const base = draft.latest()
       if (!base) return
       const now = Date.now()
@@ -318,9 +329,10 @@ export function WorkoutScreen({ id }: { id: string }) {
         })
         return
       }
-      const final: Workout = isLive ? { ...cleaned, endedAt: Math.max(now, cleaned.startedAt) } : cleaned
+      const final: Workout = isLive ? { ...cleaned, endedAt: Math.max(endAt ?? now, cleaned.startedAt) } : cleaned
       draft.update(() => final, { immediate: true })
       restTimer.stop()
+      undo.clear()
       if (isLive) {
         const all = workouts.map((w) => (w.id === final.id ? final : w))
         setSummary({ workout: final, prs: safeDetectPRs(final, all, byId), ...safeNaming(final, byId, all) })
@@ -330,14 +342,43 @@ export function WorkoutScreen({ id }: { id: string }) {
     }
 
     const pending = countUntickedWithValues(current, kindOf)
-    if (pending > 0) {
+    const askUnticked = (endAt?: number) =>
       setDialog({
         title: pending === 1 ? '1 set isn’t ticked' : `${pending} sets aren’t ticked`,
         body: 'They have values but weren’t marked done. Log them, or discard them?',
         actions: [
-          { label: 'Log them', variant: 'primary', onClick: () => complete(true) },
-          { label: 'Discard them', onClick: () => complete(false) },
+          { label: 'Log them', variant: 'primary', onClick: () => complete(true, endAt) },
+          { label: 'Discard them', onClick: () => complete(false, endAt) },
         ],
+      })
+
+    // Left running for hours: offer the time of the last logged set instead of now.
+    const lastSetAt = Math.max(0, ...current.exercises.flatMap((e) => e.sets.map((x) => (x.done ? (x.completedAt ?? 0) : 0))))
+    const idleMs = Date.now() - lastSetAt
+    if (isLive && lastSetAt > current.startedAt && idleMs > 90 * 60_000) {
+      const endedAt = (at?: number) => (pending > 0 ? askUnticked(at) : complete(false, at))
+      const at = new Date(lastSetAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+      setDialog({
+        title: 'When did you finish?',
+        body: `Your last set was at ${at}. The timer has been running since.`,
+        cancelLabel: 'Keep training',
+        actions: [
+          { label: `At my last set · ${formatMinutes((lastSetAt - current.startedAt) / 60_000)}`, variant: 'primary', onClick: () => endedAt(lastSetAt) },
+          { label: `Just now · ${formatMinutes((Date.now() - current.startedAt) / 60_000)}`, onClick: () => endedAt() },
+        ],
+      })
+      return
+    }
+    const doneCount = countDoneSets(current)
+    const left = workoutProgress(current).total - doneCount
+    if (pending > 0) {
+      askUnticked()
+    } else if (isLive && doneCount > 0 && left > 0) {
+      setDialog({
+        title: left === 1 ? '1 set left' : `${left} sets left`,
+        body: 'Sets you haven’t logged won’t be saved.',
+        cancelLabel: 'Keep training',
+        actions: [{ label: 'Finish workout', variant: 'primary', onClick: () => complete(false) }],
       })
     } else {
       complete(false)
@@ -345,8 +386,16 @@ export function WorkoutScreen({ id }: { id: string }) {
   }
 
   const api: WorkoutApi = useMemo(
-    () => ({ update: draft.update, flush: draft.flush, latest: draft.latest, confirm: setDialog, showUndo: undo.show, stopRest: restTimer.stop }),
-    [draft.update, draft.flush, draft.latest, undo.show, restTimer.stop],
+    () => ({
+      update: draft.update,
+      flush: draft.flush,
+      latest: draft.latest,
+      confirm: setDialog,
+      showUndo: undo.show,
+      stopRest: restTimer.stop,
+      kindOf,
+    }),
+    [draft.update, draft.flush, draft.latest, undo.show, restTimer.stop, kindOf],
   )
 
   // After logging: start the rest timer, and reveal the next unticked set if it is off-screen. Wait two
@@ -359,7 +408,14 @@ export function WorkoutScreen({ id }: { id: string }) {
       if (current.endedAt == null && startsRest(type)) startRest(contexts.get(entryId)?.restSeconds ?? 0)
       const next = nextUntickedSet(current, entryId, setId)
       if (!next) return
-      requestAnimationFrame(() => requestAnimationFrame(() => reveal(next.setId)))
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          reveal(next.setId)
+          // The button that logged the set is gone; without this, keyboard and screen reader users start over at the top.
+          if (document.activeElement === document.body)
+            getSetRow(next.setId)?.querySelector<HTMLElement>('[aria-label^="Log "]')?.focus({ preventScroll: true })
+        }),
+      )
     },
     [latestWorkout, reveal, startRest, contexts],
   )
@@ -410,6 +466,7 @@ export function WorkoutScreen({ id }: { id: string }) {
             onPick: (name) => rename(name, true),
             onCustom: () => setRenameOpen(true),
           }}
+          onUpdateWorkout={(fn) => draft.update(fn, { immediate: true })}
           onDone={() => navigate(paths.home(), { replace: true })}
         />
         {renameSheet}
@@ -425,7 +482,7 @@ export function WorkoutScreen({ id }: { id: string }) {
         <Page>
           <EmptyState title="Workout not found">It may have been discarded or deleted.</EmptyState>
           <div className="flex justify-center">
-            <Link to={paths.home()} className="inline-flex h-10 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-ink">
+            <Link to={paths.home()} className="inline-flex h-11 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-ink">
               Go home
             </Link>
           </div>
@@ -440,7 +497,7 @@ export function WorkoutScreen({ id }: { id: string }) {
     const index = workout.exercises.findIndex((e) => e.id === entryId)
     const name = exerciseFor(entry.exerciseId).name
     draft.update((w) => removeEntry(w, entryId), { immediate: true })
-    undo.show(`${name} removed`, () => draft.update((w) => insertEntryAt(w, index, entry), { immediate: true }))
+    undo.show(`${name} removed`, () => draft.update((w) => insertEntryAt(w, index, entry), { immediate: true }), { keep: true })
   }
 
   /**
@@ -463,10 +520,41 @@ export function WorkoutScreen({ id }: { id: string }) {
 
   const swapTo = (entryId: string, exerciseId: string) => {
     const to = exerciseFor(exerciseId)
+    const before = draft.latest()?.exercises.find((e) => e.id === entryId)
+    if (!before || before.exerciseId === exerciseId) return
     draft.update(
       (w) => mapEntry(w, entryId, (e) => swapExercise(e, kindOf(e.exerciseId), to)),
       { immediate: true },
     )
+    const sameKind = kindOf(before.exerciseId) === to.kind
+    // Swapping to another kind of exercise clears the sets: keep the way back to logged ones.
+    undo.show(`Swapped for ${to.name}`, () => draft.update((w) => undoSwap(w, before, sameKind), { immediate: true }), {
+      keep: !sameKind && before.sets.some((s) => s.done),
+    })
+  }
+
+  /** Starts a new workout from this finished one, or asks first when one is already running. */
+  const repeat = (replaceId?: string) => {
+    draft.flush()
+    const past = draft.latest()
+    if (past) beginWorkout(store, workoutFromPast(past, routines, Date.now()), navigate, replaceId)
+  }
+
+  const saveAsRoutine = () => {
+    const base = draft.latest()
+    const routine = base && routineFromWorkout({ workout: base, settings, kindOf })
+    if (!routine) {
+      setDialog({ title: 'Nothing to save', body: 'A routine needs at least one logged set.', actions: [], cancelLabel: 'Close' })
+      return
+    }
+    store.saveRoutine(routine)
+    draft.update((w) => linkToRoutine(w, routine, routines), { immediate: true })
+    setDialog({
+      title: 'Routine saved',
+      body: `“${routine.name}” is under Routines whenever you want to repeat it.`,
+      cancelLabel: 'Close',
+      actions: [{ label: 'View routine', onClick: () => navigate(paths.routine(routine.id)) }],
+    })
   }
 
   const notesEntry = notesFor && notesFor !== 'workout' ? workout.exercises.find((e) => e.id === notesFor) : undefined
@@ -481,11 +569,11 @@ export function WorkoutScreen({ id }: { id: string }) {
   return (
     <>
       <header className="pt-safe glass glass-bg-90 sticky top-0 z-10 border-b border-border/60">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-1 px-2">
+        <div className="mx-auto flex min-h-14 max-w-2xl items-center gap-1 px-[min(0.5rem,8px)] py-1.5">
           <button
             type="button"
             aria-label="Back"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
+            className="flex size-[min(2.75rem,44px)] shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
             onClick={() => (live ? navigate(paths.home()) : goBack())}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -496,24 +584,26 @@ export function WorkoutScreen({ id }: { id: string }) {
             <button
               type="button"
               aria-label={`Rename workout: ${workout.name || 'Workout'}`}
-              className="-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 active:bg-surface-2"
+              className={`-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 active:bg-surface-2 ${live ? 'tap-area' : 'min-h-7'}`}
               onClick={() => setRenameOpen(true)}
             >
-              <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{workout.name || 'Workout'}</h1>
+              <h1 className="truncate text-[0.9375rem] font-semibold tracking-[-0.01em]">{workout.name || 'Workout'}</h1>
               {!live && <PencilIcon className="text-muted" />}
             </button>
             {live ? (
-              <div className="truncate text-[11.5px] text-muted tabular-nums">
-                <Elapsed since={workout.startedAt} /> · {progress.done}/{progress.total} sets · {formatVolume(liveVolumeKg, unit)}
+              <div className="flex flex-wrap gap-x-1 text-xs text-muted tabular-nums *:whitespace-nowrap">
+                <span><Elapsed since={workout.startedAt} /> ·</span>
+                <span>{progress.done}/{progress.total} sets ·</span>
+                <span>{formatVolume(liveVolumeKg, unit)}</span>
               </div>
             ) : (
               <button
                 type="button"
                 aria-label="Edit date and duration"
-                className="-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 text-[11.5px] text-muted tabular-nums active:bg-surface-2"
+                className="-ml-1 flex min-h-7 max-w-full items-center gap-1.5 rounded-md px-1 text-xs text-muted tabular-nums active:bg-surface-2"
                 onClick={() => setTimesOpen(true)}
               >
-                <span className="truncate">
+                <span className="line-clamp-2 text-left">
                   {new Date(workout.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} ·{' '}
                   {new Date(workout.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} ·{' '}
                   {formatMinutes(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)}
@@ -522,13 +612,13 @@ export function WorkoutScreen({ id }: { id: string }) {
               </button>
             )}
           </div>
-          <Button variant="primary" size="md" className="shrink-0" onClick={finish}>
-            {live ? 'Finish' : 'Save'}
+          <Button variant="primary" size="md" className="shrink-0 px-[min(1rem,16px)]!" onClick={finish}>
+            {live ? 'Finish' : 'Done'}
           </Button>
           <button
             type="button"
             aria-label="Workout options"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
+            className="flex size-[min(2.75rem,44px)] shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface-2"
             onClick={() => setMenuOpen(true)}
           >
             <DotsIcon />
@@ -551,12 +641,17 @@ export function WorkoutScreen({ id }: { id: string }) {
         )}
       </header>
 
-      <main className={`pb-safe mx-auto flex max-w-2xl flex-col gap-3 px-3 pt-3 ${live && restTimer.rest ? 'pb-28' : 'pb-8'}`}>
+      <main
+        className={`mx-auto flex max-w-2xl flex-col gap-3 px-3 pt-3 ${
+          // Room for the rest dock, so it never hides the last button.
+          live && restTimer.rest ? 'pb-[calc(env(safe-area-inset-bottom)+7rem)]' : 'pb-[calc(env(safe-area-inset-bottom)+2rem)]'
+        }`}
+      >
         {!live && (
-          <div className="grid grid-cols-3 gap-2">
+          <div className="stat-grid">
             <StatTile label="Duration" value={formatMinutes(((workout.endedAt ?? workout.startedAt) - workout.startedAt) / 60_000)} />
             <StatTile label="Volume" value={formatVolume(liveVolumeKg, unit)} />
-            <StatTile label="Sets" value={String(progress.done)} />
+            <StatTile label="Sets" value={String(workingSetCount(workout))} />
           </div>
         )}
 
@@ -645,6 +740,7 @@ export function WorkoutScreen({ id }: { id: string }) {
             ? 'Based on the exercise you’re replacing'
             : 'Based on your history and this workout'
         }
+        suggestionsVerb={picker?.mode === 'swap' ? 'swap' : 'add'}
         onClose={() => setPicker(null)}
         onSelect={(exerciseId) => {
           if (picker?.mode === 'swap') swapTo(picker.entryId, exerciseId)
@@ -680,6 +776,12 @@ export function WorkoutScreen({ id }: { id: string }) {
           items={[
             { label: 'Rename workout', onClick: () => setRenameOpen(true) },
             ...(!live ? [{ label: 'Edit date & duration', onClick: () => setTimesOpen(true) }] : []),
+            ...(!live
+              ? [
+                  { label: 'Do this workout again', onClick: () => (running ? setRepeatOpen(true) : repeat()) },
+                  { label: 'Save as routine', onClick: saveAsRoutine },
+                ]
+              : []),
             { label: workout.notes ? 'Edit workout notes' : 'Add workout notes', onClick: () => setNotesFor('workout') },
             {
               label: live ? 'Discard workout' : 'Delete workout',
@@ -708,6 +810,20 @@ export function WorkoutScreen({ id }: { id: string }) {
       />
 
       <ChoiceDialog spec={dialog} onClose={() => setDialog(null)} />
+
+      {!live && running && (
+        <DiscardSheet
+          open={repeatOpen}
+          active={running}
+          startLabel={workout.name}
+          onResume={() => navigate(paths.workout(running.id))}
+          onConfirm={() => {
+            setRepeatOpen(false)
+            repeat(running.id)
+          }}
+          onClose={() => setRepeatOpen(false)}
+        />
+      )}
 
       {renameSheet}
 
@@ -758,11 +874,7 @@ export function WorkoutScreen({ id }: { id: string }) {
 }
 
 function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [])
+  const now = useNow(1000)
   return <span className="font-medium text-text">{formatDuration((now - since) / 1000)}</span>
 }
 
@@ -799,9 +911,9 @@ function EditTimes({
   }
 
   const fieldClass =
-    'date-time-input block h-11 w-full max-w-full min-w-0 overflow-hidden rounded-lg border border-border bg-surface-2 px-3 text-left text-base text-text focus:border-accent focus:outline-none'
+    'date-time-input block h-11 w-full max-w-full min-w-0 overflow-hidden rounded-lg border border-field bg-surface-2 px-3 text-left text-base text-text focus:border-accent focus:outline-none'
   const stepClass =
-    'flex h-11 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-lg leading-none text-text active:bg-border disabled:opacity-40'
+    'flex h-11 w-12 shrink-0 items-center justify-center rounded-lg border border-field bg-surface-2 text-lg leading-none text-text active:bg-border disabled:opacity-40'
 
   return (
     <div className="flex flex-col gap-5">

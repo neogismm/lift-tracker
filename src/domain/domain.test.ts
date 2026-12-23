@@ -3,7 +3,7 @@ import { createLocalStore } from '../data/localStore'
 import { findActiveWorkout, getExerciseSessions, previousSetFor, workingSets } from './history'
 import { estimate1RM, predictReps } from './oneRepMax'
 import type { Workout, WorkoutSet } from './types'
-import { displayWeight, floorToStep, formatDuration, formatWeight, roundToStep, unitToKg } from './units'
+import { displayWeight, floorToStep, formatDuration, formatWeight, formatWhole, roundToStep, unitToKg } from './units'
 
 describe('units', () => {
   it('round-trips lb through kg without visible drift', () => {
@@ -115,5 +115,18 @@ describe('demo seed + rotation', async () => {
     // 24 sessions → last done was day index 2 (Legs) → next is Push
     expect(nextRoutineDay(r, d.workouts)?.name).toBe('Push')
     expect(nextRoutineDay(r, [])?.name).toBe('Push')
+  })
+})
+
+describe('weights for reading', () => {
+  it('rounds converted pounds but keeps quarter steps', () => {
+    expect(formatWeight(75, 'lb')).toBe('165.3 lb')
+    expect(formatWeight(unitToKg(137.5, 'lb'), 'lb')).toBe('137.5 lb')
+    expect(formatWeight(unitToKg(1.25, 'lb'), 'lb')).toBe('1.25 lb')
+    expect(formatWeight(61.25, 'kg')).toBe('61.25 kg')
+  })
+
+  it('writes thousands the same way on every phone', () => {
+    expect(formatWhole(12345.6)).toBe('12,346')
   })
 })

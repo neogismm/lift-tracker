@@ -69,6 +69,9 @@ export const MUSCLES: Muscle[] = [
   'triceps',
 ]
 
+/** Longest name the app lets you type for an exercise, routine, day or workout. */
+export const MAX_NAME_LENGTH = 80
+
 export interface Exercise {
   /** 'lib:<free-exercise-db id>' for library exercises, 'custom:<id>' for user-created. */
   id: string
@@ -131,11 +134,21 @@ export interface Settings {
   activeRoutineId?: string
   /** Target workouts per week (Today ring + weekly streak). Default DEFAULT_WEEKLY_TARGET. */
   weeklyTarget?: number
+  /** Targets used before the current one, oldest first, so a new target doesn't rewrite past weeks. */
+  pastWeeklyTargets?: PastWeeklyTarget[]
   /** Plate calculator: bar weight and available plates per unit (values in that unit, not kg). */
   plateConfig?: PlateConfig
   /** Rest timer after a logged set, in seconds. 0 = off; unset = DEFAULT_REST_SECONDS. */
   restSeconds?: number
+  /** Play a sound when a rest ends. Unset = on. */
+  restSound?: boolean
   updatedAt: number
+}
+
+export interface PastWeeklyTarget {
+  target: number
+  /** Local date ('YYYY-MM-DD') of the Monday from which this target no longer applied. */
+  until: string
 }
 
 export interface PlateConfig {

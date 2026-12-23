@@ -1,6 +1,7 @@
 // Naming a workout: suggestion chips (from what was trained), the summary card and the rename sheet.
 import { useState, type ReactNode } from 'react'
 import { Button, Card, Sheet, TextInput } from '../../components/ui'
+import { MAX_NAME_LENGTH } from '../../domain/types'
 import type { MuscleShare } from '../../domain/workoutName'
 
 /** Bar shades for the top groups (accent, fading); the rest share one muted shade. */
@@ -29,7 +30,7 @@ export function NameChips({
             type="button"
             aria-pressed={on}
             onClick={() => onPick(name)}
-            className={`inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 text-sm transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] ${
+            className={`inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border px-3.5 text-sm transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] ${
               on ? 'border-accent bg-accent font-semibold text-accent-ink' : 'border-border bg-surface-2 text-text active:bg-border'
             }`}
           >
@@ -72,7 +73,7 @@ export function NameSuggestionsCard({
               <div key={s.key} className={shade(i)} style={{ width: `${s.share * 100}%` }} />
             ))}
           </div>
-          <ul className="mt-2 mb-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted" aria-label="Sets by muscle group">
+          <ul className="mt-2 mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label="Sets by muscle group">
             {shown.map((s, i) => (
               <li key={s.key} className="flex items-center gap-1.5">
                 <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${shade(i)}`} />
@@ -86,7 +87,7 @@ export function NameSuggestionsCard({
         <button
           type="button"
           onClick={onCustom}
-          className="inline-flex h-9 items-center rounded-full border border-dashed border-border px-3.5 text-sm text-muted active:bg-surface-2"
+          className="inline-flex h-11 items-center rounded-full border border-dashed border-border px-3.5 text-sm text-muted active:bg-surface-2"
         >
           Custom…
         </button>
@@ -133,7 +134,7 @@ function RenameForm({ initial, suggestions, onSave }: { initial: string; suggest
           <NameChips names={suggestions} current={initial} onPick={onSave} />
         </div>
       )}
-      <TextInput aria-label="Workout name" autoFocus={suggestions.length === 0} enterKeyHint="done" value={name} onChange={(e) => setName(e.target.value)} />
+      <TextInput aria-label="Workout name" maxLength={MAX_NAME_LENGTH} autoFocus={suggestions.length === 0} enterKeyHint="done" value={name} onChange={(e) => setName(e.target.value)} />
       <Button type="submit" variant="primary" size="lg">
         Save
       </Button>

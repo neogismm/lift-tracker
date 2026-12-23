@@ -1,15 +1,19 @@
 // Mirrors the tokens in src/index.css (SVG attributes can't use Tailwind classes).
 export const ACCENT = '#a3e635'
 export const MUTED = '#a1a1aa'
-export const GRID = '#3d3d45'
+export const GRID = '#6b6b75'
 export const WARNING = '#fbbf24'
 
 export const axisProps = {
   stroke: MUTED,
-  tick: { fontSize: 11, fill: MUTED },
+  tick: { fontSize: '0.75rem', fill: MUTED },
+  tickMargin: 6,
   tickLine: false,
   axisLine: false,
 } as const
+
+/** Label on a reference line. */
+export const lineLabel = { fill: MUTED, fontSize: '0.75rem' } as const
 
 /** 12,345 → "12k", 950 → "950". */
 export function compact(value: number): string {

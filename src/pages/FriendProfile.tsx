@@ -11,6 +11,7 @@ import { FriendProfileProgress } from '../features/friends/FriendProfileProgress
 import { FriendProfileStats } from '../features/friends/FriendProfileStats'
 import { FriendProfileWorkouts } from '../features/friends/FriendProfileWorkouts'
 import { ConfirmSheet } from '../features/settings/ConfirmSheet'
+import { useToday } from '../features/today/useNow'
 import { paths } from '../paths'
 
 type Tab = 'workouts' | 'progress'
@@ -23,7 +24,8 @@ export default function FriendProfile() {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [confirmUnfriend, setConfirmUnfriend] = useState(false)
-  const [now] = useState(() => Date.now())
+  const [confirmDecline, setConfirmDecline] = useState(false)
+  const now = useToday()
 
   const view = friend.data
   const person = view?.person ?? null
@@ -45,7 +47,7 @@ export default function FriendProfile() {
   }
 
   function setTab(next: Tab) {
-    setSearchParams(next === 'workouts' ? {} : { tab: next }, { replace: true })
+    setSearchParams(next === 'workouts' ? {} : { tab: next }, { replace: true, preventScrollReset: true })
   }
 
   if (friend.loading && !view) {
@@ -112,7 +114,7 @@ export default function FriendProfile() {
               onAdd={() => run('add', () => sendRequest(person.userId))}
               onCancel={() => run('cancel', () => removeConnection(person.userId))}
               onAccept={() => run('accept', () => acceptRequest(person.userId))}
-              onDecline={() => run('decline', () => declineRequest(person.userId))}
+              onDecline={() => setConfirmDecline(true)}
               onUnfriend={() => setConfirmUnfriend(true)}
             />
           </div>
@@ -164,6 +166,17 @@ export default function FriendProfile() {
         onClose={() => setConfirmUnfriend(false)}
       >
         <p>You'll stop seeing each other's workouts. They won't be notified.</p>
+      </ConfirmSheet>
+
+      <ConfirmSheet
+        open={confirmDecline}
+        title={`Decline ${profileName(person)}'s request?`}
+        confirmLabel="Decline"
+        danger
+        onConfirm={() => void run('decline', () => declineRequest(person.userId))}
+        onClose={() => setConfirmDecline(false)}
+      >
+        <p>They won't be notified, and they can ask again.</p>
       </ConfirmSheet>
     </>
   )

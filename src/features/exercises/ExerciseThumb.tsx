@@ -24,7 +24,7 @@ export function ExerciseThumb({ exercise }: { exercise: Exercise }) {
           onError={() => setFailedSrc(src)}
         />
       ) : (
-        <span className="text-[11px] font-semibold tracking-wide text-muted">{initialsFor(exercise.name)}</span>
+        <span className="text-xs font-semibold tracking-wide text-muted">{initialsFor(exercise.name)}</span>
       )}
     </span>
   )

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Routine } from '../../domain/types'
-import { beginWorkout, emptyWorkout, emptyWorkoutName, workoutFromRoutineDay } from './startWorkout'
+import type { Routine, Workout } from '../../domain/types'
+import { getRest, setRest } from '../workout/restStore'
+import { beginWorkout, emptyWorkout, emptyWorkoutName, workoutFromPast, workoutFromRoutineDay } from './startWorkout'
 
 const routine: Routine = {
   id: 'r1',
@@ -118,5 +119,63 @@ describe('beginWorkout', () => {
     const store = { saveWorkout: vi.fn(), deleteWorkout: vi.fn() }
     beginWorkout(store, emptyWorkout(0), vi.fn(), 'old')
     expect(store.deleteWorkout).toHaveBeenCalledWith('old')
+  })
+
+  it('ends the rest of the replaced workout', () => {
+    setRest('old', { endsAt: Date.now() + 60_000, totalSeconds: 60 })
+    beginWorkout({ saveWorkout: vi.fn(), deleteWorkout: vi.fn() }, emptyWorkout(0), vi.fn(), 'old')
+    expect(getRest('old')).toBeNull()
+  })
+})
+
+describe('workoutFromPast', () => {
+  const now = new Date(2026, 11, 9, 18, 0).getTime()
+  const past: Workout = {
+    id: 'old',
+    name: 'Push',
+    routineId: 'r1',
+    routineDayId: 'd1',
+    startedAt: 1,
+    endedAt: 2,
+    updatedAt: 2,
+    notes: 'Tired',
+    exercises: [
+      {
+        id: 'e1',
+        exerciseId: 'lib:Bench',
+        routineExerciseId: 're1',
+        target: { sets: 3, repMin: 5, repMax: 10 },
+        notes: 'Left shoulder',
+        sets: [
+          { id: 's1', type: 'warmup', done: true, weightKg: 40, reps: 8 },
+          { id: 's2', type: 'working', done: true, weightKg: 60, reps: 8, rpe: 8, completedAt: 1 },
+        ],
+      },
+    ],
+  }
+
+  it('repeats exercises, targets and set types with empty sets', () => {
+    const w = workoutFromPast(past, [routine], now)
+    expect(w).toMatchObject({ name: 'Push', routineId: 'r1', routineDayId: 'd1', startedAt: now })
+    expect(w.id).not.toBe('old')
+    expect('endedAt' in w || 'notes' in w).toBe(false)
+    expect(w.exercises).toEqual([
+      {
+        id: expect.any(String),
+        exerciseId: 'lib:Bench',
+        routineExerciseId: 're1',
+        target: { sets: 3, repMin: 5, repMax: 10 },
+        sets: [
+          { id: expect.any(String), type: 'warmup', done: false },
+          { id: expect.any(String), type: 'working', done: false },
+        ],
+      },
+    ])
+  })
+
+  it('drops the routine link when that day is gone, and renames an automatic name', () => {
+    const w = workoutFromPast({ ...past, name: 'Morning workout' }, [], now)
+    expect(w.name).toBe('Evening workout')
+    expect('routineId' in w || 'routineDayId' in w || 'routineExerciseId' in w.exercises[0]).toBe(false)
   })
 })

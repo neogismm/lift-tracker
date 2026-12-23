@@ -195,7 +195,14 @@ function parseSettings(v: unknown): Settings {
   const d = defaultSettings()
   if (v === undefined || v === null) return d
   const path = 'settings'
-  const o = clean(obj(v, path), path, { strings: ['activeRoutineId'], numbers: ['bodyweightKg', 'bodyweightGoalKg', 'weeklyTarget', 'restSeconds'] })
+  const o = clean(obj(v, path), path, { strings: ['activeRoutineId'], numbers: ['bodyweightKg', 'bodyweightGoalKg', 'weeklyTarget', 'restSeconds'], booleans: ['restSound'] })
+  if ('pastWeeklyTargets' in o) {
+    o.pastWeeklyTargets = list(o.pastWeeklyTargets, `${path}.pastWeeklyTargets`).map((v, i) => {
+      const p = `${path}.pastWeeklyTargets[${i}]`
+      const past = clean(obj(v, p), p, {})
+      return { ...past, target: reqNum(past, 'target', p), until: reqString(past, 'until', p) }
+    })
+  }
   if ('plateConfig' in o) o.plateConfig = parsePlateConfig(o.plateConfig, `${path}.plateConfig`)
   const stepsIn = o.steps === undefined ? {} : obj(o.steps, `${path}.steps`)
   const steps = structuredClone(d.steps)

@@ -1,6 +1,6 @@
 // Display helpers shared by History and Exercise detail.
 import type { PersonalRecord, PRKind } from '../../domain/analytics'
-import { displayWeight, distanceUnit, formatDistance, formatDuration, formatNumber } from '../../domain/units'
+import { displayWeight, distanceUnit, formatDistance, formatDuration, formatNumber, formatWhole, readableWeight } from '../../domain/units'
 import type { ExerciseKind, Unit, WorkoutSet } from '../../domain/types'
 
 const sameYear = (ms: number) => new Date(ms).getFullYear() === new Date().getFullYear()
@@ -28,18 +28,18 @@ export function formatMonth(ms: number): string {
 /** 3_900_000 → "1h 5m", 2_700_000 → "45m" */
 export function formatElapsed(ms: number): string {
   const min = Math.round(ms / 60_000)
-  if (min < 60) return `${min}m`
-  return `${Math.floor(min / 60)}h ${min % 60}m`
+  if (min < 60) return `${min} min`
+  return min % 60 === 0 ? `${min / 60}h` : `${Math.floor(min / 60)}h ${min % 60}m`
 }
 
 /** Whole numbers with thousands separators: 12345.6 kg → "12,346 kg". */
 export function formatVolume(kg: number, unit: Unit): string {
-  return `${Math.round(displayWeight(kg, unit)).toLocaleString()} ${unit}`
+  return `${formatWhole(displayWeight(kg, unit))} ${unit}`
 }
 
 /** "60 kg", "+10 kg" (signed for bodyweight added/assisted load). */
 export function formatLoad(kg: number, unit: Unit, signed = false, decimals = 2): string {
-  const v = formatNumber(displayWeight(kg, unit), decimals)
+  const v = formatNumber(readableWeight(kg, unit), decimals)
   return `${signed && kg > 0 ? '+' : ''}${v.replace('-', '−')} ${unit}`
 }
 

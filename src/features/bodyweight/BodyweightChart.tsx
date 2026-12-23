@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
 import type { Unit } from '../../domain/types'
-import { displayWeight, formatNumber } from '../../domain/units'
-import { ACCENT, axisProps, GRID, MUTED } from '../progress/chartTheme'
+import { displayWeight, formatNumber, readableWeight } from '../../domain/units'
+import { ACCENT, axisProps, GRID, lineLabel, MUTED } from '../progress/chartTheme'
 import { usePrefersReducedMotion } from '../progress/usePrefersReducedMotion'
-import { dateKeyToMs, formatAxisDate, formatEntryDate, localDateKey, yScale, type AveragePoint } from './bodyweight'
+import { useToday } from '../today/useNow'
+import { dateKeyToMs, formatAxisDate, formatBodyweight, formatEntryDate, localDateKey, yScale, type AveragePoint } from './bodyweight'
 
 const TEXT = '#fafafa'
 const BG = '#09090b'
@@ -15,6 +16,7 @@ interface Datum {
   time: number
   average: number
   raw: number
+  point: AveragePoint
 }
 
 /**
@@ -23,7 +25,7 @@ interface Datum {
  */
 export function BodyweightChart({ points, unit, goalKg }: { points: AveragePoint[]; unit: Unit; goalKg?: number }) {
   const animate = !usePrefersReducedMotion()
-  const [now] = useState(() => Date.now())
+  const now = useToday()
   const data = useMemo<Datum[]>(
     () =>
       points.map((p) => ({
@@ -31,6 +33,7 @@ export function BodyweightChart({ points, unit, goalKg }: { points: AveragePoint
         time: dateKeyToMs(p.date) + DAY / 2,
         average: displayWeight(p.averageKg, unit),
         raw: displayWeight(p.rawKg, unit),
+        point: p,
       })),
     [points, unit],
   )
@@ -44,7 +47,7 @@ export function BodyweightChart({ points, unit, goalKg }: { points: AveragePoint
 
   return (
     <div className="-ml-1">
-      <LineChart responsive style={{ width: '100%', height: 200 }} data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+      <LineChart aria-label="Bodyweight trend" responsive style={{ width: '100%', height: 200 }} data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
         <XAxis
           {...axisProps}
@@ -56,14 +59,14 @@ export function BodyweightChart({ points, unit, goalKg }: { points: AveragePoint
           minTickGap={28}
           padding={{ left: 8, right: 8 }}
         />
-        <YAxis {...axisProps} width={38} domain={[lo, hi]} ticks={ticks} tickFormatter={(v: number) => formatNumber(v, 1)} />
+        <YAxis {...axisProps} width="auto" domain={[lo, hi]} ticks={ticks} tickFormatter={(v: number) => formatNumber(v, 1)} />
         {goal != null && (
           <ReferenceLine
             y={goal}
             stroke={TEXT}
             strokeOpacity={0.45}
             strokeDasharray="5 4"
-            label={{ value: 'Goal', position: 'insideTopLeft', fill: MUTED, fontSize: 10 }}
+            label={{ value: 'Goal', position: 'insideTopLeft', ...lineLabel }}
           />
         )}
         <Tooltip
@@ -98,14 +101,14 @@ export function BodyweightChart({ points, unit, goalKg }: { points: AveragePoint
 function ChartTooltip({ active, datum, unit }: { active?: boolean; datum?: Datum; unit: Unit }) {
   if (!active || !datum) return null
   return (
-    <div className="rounded-lg border border-border bg-surface-2 px-2.5 py-1.5 text-xs shadow-lg">
+    <div role="status" className="rounded-lg border border-border bg-surface-2 px-2.5 py-1.5 text-xs shadow-lg">
       <div className="text-muted">{formatEntryDate(datum.date)}</div>
       <div className="font-semibold tabular-nums">
-        {formatNumber(datum.raw)} {unit}
+        {formatBodyweight(datum.point.rawKg, unit)} {unit}
         <span className="font-normal text-muted"> weighed</span>
       </div>
       <div className="text-muted tabular-nums">
-        <span className="text-accent">{formatNumber(datum.average, 1)}</span> {unit} 7-day avg
+        <span className="text-accent">{formatNumber(readableWeight(datum.point.averageKg, unit), 1)}</span> {unit} 7-day avg
       </div>
     </div>
   )

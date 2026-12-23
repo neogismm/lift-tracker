@@ -6,6 +6,7 @@ import {
   formatAgo,
   formatDay,
   formatMinutes,
+  partOfDay,
   pickRoutine,
   recentWorkouts,
   startOfWeek,
@@ -117,8 +118,8 @@ describe('formatting', () => {
   })
   it('formats durations in minutes', () => {
     expect(formatMinutes(45 * 60_000)).toBe('45 min')
-    expect(formatMinutes(65 * 60_000)).toBe('1 h 5 min')
-    expect(formatMinutes(120 * 60_000)).toBe('2 h')
+    expect(formatMinutes(65 * 60_000)).toBe('1h 5m')
+    expect(formatMinutes(120 * 60_000)).toBe('2h')
     expect(formatMinutes(-5)).toBe('0 min')
   })
   it('formats days relative to now', () => {
@@ -130,5 +131,18 @@ describe('formatting', () => {
     expect(formatAgo(at(2026, 12, 5, 1), now)).toBe('today')
     expect(formatAgo(at(2026, 12, 2), now)).toBe('3 days ago')
     expect(formatAgo(at(2026, 11, 14), now)).toBe('3 weeks ago')
+  })
+})
+
+describe('partOfDay', () => {
+  it('greets with the same part of the day that names the workout', () => {
+    expect([4, 11, 12, 16, 17, 23].map((h) => partOfDay(at(2026, 12, 5, h)))).toEqual([
+      'evening',
+      'morning',
+      'afternoon',
+      'afternoon',
+      'evening',
+      'evening',
+    ])
   })
 })

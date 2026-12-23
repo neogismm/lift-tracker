@@ -4,6 +4,7 @@ import { Button, Card } from '../../components/ui'
 import { store, useExercises, useRoutines, useSettings } from '../../data/hooks'
 import type { Workout } from '../../domain/types'
 import { paths } from '../../paths'
+import { needsActiveRoutine } from '../routines/routineModel'
 import {
   applyRoutineChanges,
   describeChange,
@@ -11,6 +12,7 @@ import {
   doneWorkingSetCount,
   findSyncTarget,
   isShrinkChange,
+  linkToRoutine,
   offeredChanges,
   routineFromWorkout,
 } from './sync'
@@ -19,7 +21,14 @@ import {
  * Shown on the workout summary: offer to bring the routine day in line with what was actually
  * done, or turn an ad-hoc workout into a new routine. Reads through hooks, writes once on click.
  */
-export function RoutineSyncCard({ workout }: { workout: Workout }) {
+export function RoutineSyncCard({
+  workout,
+  onUpdateWorkout,
+}: {
+  workout: Workout
+  /** Changes the saved workout (it links to the routine made from it). */
+  onUpdateWorkout: (fn: (w: Workout) => Workout) => void
+}) {
   const routines = useRoutines()
   const settings = useSettings()
   const { byId } = useExercises()
@@ -69,6 +78,7 @@ export function RoutineSyncCard({ workout }: { workout: Workout }) {
     if (!routine) return
     setSaved({ routineId: routine.id, message: 'Routine saved' })
     store.saveRoutine(routine)
+    onUpdateWorkout((w) => linkToRoutine(w, routine, routines))
   }
 
   if (saved) {
@@ -82,7 +92,7 @@ export function RoutineSyncCard({ workout }: { workout: Workout }) {
             ? 'The next time you start it, it will match this workout.'
             : 'Find it under Routines whenever you want to repeat it.'}
         </p>
-        <Link to={paths.routine(saved.routineId)} className="mt-2 inline-flex min-h-10 items-center text-sm font-medium text-accent underline">
+        <Link to={paths.routine(saved.routineId)} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent underline">
           View routine
         </Link>
       </Card>
@@ -101,7 +111,7 @@ export function RoutineSyncCard({ workout }: { workout: Workout }) {
         <ul className="flex flex-col gap-1">
           {changes.map((change) => (
             <li key={change.id}>
-              <label className="flex min-h-10 cursor-pointer items-start gap-3 py-1.5">
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
                 <input
                   type="checkbox"
                   className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
@@ -126,7 +136,9 @@ export function RoutineSyncCard({ workout }: { workout: Workout }) {
     <Card className="animate-rise flex flex-col gap-3">
       <div>
         <div className="font-semibold">Save as routine</div>
-        <p className="mt-1 text-sm text-muted">Turn this workout into a routine you can repeat. Your active routine stays the same.</p>
+        <p className="mt-1 text-sm text-muted">
+          Turn this workout into a routine you can repeat.{!needsActiveRoutine(settings, routines) && ' Your active routine stays the same.'}
+        </p>
       </div>
       <Button variant="secondary" className="w-full" onClick={saveAsRoutine}>
         Save as routine

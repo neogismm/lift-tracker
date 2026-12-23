@@ -110,7 +110,7 @@ describe('exercisePreview', () => {
     const re = { id: 're', exerciseId: 'x', sets: 3, repMin: 5, repMax: 10 }
     const history = [session(NOW - 86_400_000, [set('1', { weightKg: 60, reps: 8 }), set('2', { weightKg: 60, reps: 8 })])]
     const preview = exercisePreview({ re, exercise: exercise('weight_reps'), history, unit: 'lb', step: 5, now: NOW })
-    expect(preview.last).toBe('132.28 × 8·8')
+    expect(preview.last).toBe('132.3 × 8·8')
   })
 
   it('shows an absolute weight when last time was off the step grid', () => {

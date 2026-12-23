@@ -1,5 +1,6 @@
 // Small form building blocks for the settings screen.
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { onRadioKeyDown, radioTabIndex } from '../../components/radioKeys'
 import { Card } from '../../components/ui'
 import { formatNumber } from '../../domain/units'
 
@@ -16,12 +17,12 @@ export function Section({ title, children, footer }: { title: string; children: 
 /** Label (+ optional hint) on the left, control on the right. */
 export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-10 items-center justify-between gap-3">
+    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <div className="min-w-0">
         <div className="text-sm">{label}</div>
         {hint && <div className="text-xs text-muted">{hint}</div>}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="ml-auto flex max-w-full items-center gap-2">{children}</div>
     </div>
   )
 }
@@ -42,6 +43,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      onKeyDown={onRadioKeyDown}
       className="relative inline-grid grid-flow-col rounded-lg bg-surface-2 p-1"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(3.5rem, 1fr))` }}
     >
@@ -59,8 +61,9 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={radioTabIndex(active)}
             onClick={() => onChange(o.value)}
-            className={`relative z-10 h-10 rounded-md px-4 text-sm font-medium transition-colors ${
+            className={`relative z-10 h-11 rounded-md px-4 text-sm font-medium transition-colors ${
               active ? 'text-accent-ink' : 'text-muted active:bg-border'
             }`}
           >
@@ -128,7 +131,7 @@ export function DecimalField({
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur()
       }}
-      className={`h-10 w-20 rounded-lg border border-border bg-surface-2 px-2 text-center text-text tabular-nums placeholder:text-muted focus:border-accent focus:outline-none ${className}`}
+      className={`h-11 w-20 min-w-0 rounded-lg border border-field bg-surface-2 px-2 text-center text-text tabular-nums placeholder:text-muted focus:border-accent focus:outline-none ${className}`}
       {...props}
     />
   )

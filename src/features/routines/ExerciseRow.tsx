@@ -4,7 +4,7 @@ import { store } from '../../data/hooks'
 import type { Exercise, ExerciseKind, ExerciseMeta, RoutineExercise, Settings } from '../../domain/types'
 import { stepFor } from '../../domain/units'
 import { DraftNumberInput } from './DraftNumberInput'
-import { Icon, IconButton, Stepper } from './bits'
+import { DragHandle, Icon, IconButton, Stepper } from './bits'
 import {
   hasErrors,
   isValidStep,
@@ -27,6 +27,7 @@ interface RowProps {
   meta: ExerciseMeta | undefined
   expanded: boolean
   onToggle: () => void
+  onRemove: () => void
   /** Starts pointer drag-to-reorder from this row's handle. */
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void
   /** The row was added after the day card mounted. */
@@ -41,15 +42,7 @@ export function ExerciseRow(props: RowProps) {
   return (
     <li className={`py-1 ${animateIn ? 'animate-rise' : ''}`} data-reorder-item>
       <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          aria-label={`Reorder ${exercise?.name ?? 'exercise'}`}
-          title="Drag to reorder"
-          onPointerDown={onDragStart}
-          className="flex h-12 w-10 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-lg text-muted active:bg-surface-2"
-        >
-          <Icon name="drag" size={18} />
-        </button>
+        <DragHandle onDragStart={onDragStart} />
         <button
           type="button"
           aria-expanded={expanded}
@@ -58,7 +51,7 @@ export function ExerciseRow(props: RowProps) {
           className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left active:bg-surface-2"
         >
           <span className="min-w-0 flex-1">
-            <span className={`block truncate ${exercise ? '' : 'text-muted italic'}`}>{exercise?.name ?? 'Unknown exercise'}</span>
+            <span className={`line-clamp-2 leading-snug ${exercise ? '' : 'text-muted italic'}`}>{exercise?.name ?? 'Unknown exercise'}</span>
             <span className="block truncate text-xs text-muted">
               {prescriptionLabel(rx, kind)}
               {rx.notes ? ` · ${rx.notes}` : ''}
@@ -90,6 +83,7 @@ function RowPanel({
   count,
   settings,
   meta,
+  onRemove,
   dispatch,
   kind,
   panelId,
@@ -174,6 +168,7 @@ function RowPanel({
               value={draft.targetRpe}
               onValueChange={(targetRpe) => change({ targetRpe })}
             />
+            <span className="text-xs leading-tight text-muted">10 = all out</span>
           </Field>
         )}
         {showStep && <StepField exercise={exercise} settings={settings} meta={meta} />}
@@ -197,8 +192,8 @@ function RowPanel({
         <span className="flex-1" />
         <button
           type="button"
-          className="flex h-10 items-center gap-1 rounded-lg px-3 text-sm text-danger active:bg-danger/15"
-          onClick={() => dispatch({ type: 'removeExercise', dayId, rowId: rx.id })}
+          className="flex h-11 items-center gap-1 rounded-lg px-3 text-sm text-danger active:bg-danger/15"
+          onClick={onRemove}
         >
           <Icon name="trash" /> Remove
         </button>
@@ -253,13 +248,18 @@ function StepField({ exercise, settings, meta }: { exercise: Exercise; settings:
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       />
-      <span className="text-[11px] leading-tight text-muted">
+      <span className="text-xs leading-tight text-muted">
         {override == null ? `Default ${fallback}` : `Default ${fallback} · `}
         {override != null && (
-          <button type="button" className="text-accent underline" onClick={() => {
-            setDraft(undefined)
-            store.saveExerciseMeta(withStepOverride(meta, exercise.id, unit, undefined))
-          }}>
+          <button
+            type="button"
+            // A fingertip's height, all of it below the text: above it is the field.
+            className="relative -mx-2 -mb-7 inline-block min-w-11 px-2 pb-7 text-accent underline"
+            onClick={() => {
+              setDraft(undefined)
+              store.saveExerciseMeta(withStepOverride(meta, exercise.id, unit, undefined))
+            }}
+          >
             reset
           </button>
         )}

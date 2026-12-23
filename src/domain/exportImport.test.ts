@@ -57,6 +57,8 @@ describe('export → wipe → import round trip', () => {
       unit: 'lb',
       bodyweightKg: 82.5,
       weeklyTarget: 4,
+      pastWeeklyTargets: [{ target: 2, until: '2026-11-30' }],
+      restSound: false,
       plateConfig: {
         bar: { kg: 20, lb: 45 },
         plates: { kg: [25, 20, 15, 10, 5, 2.5, 1.25], lb: [45, 35, 25, 10, 5, 2.5] },
@@ -79,6 +81,8 @@ describe('export → wipe → import round trip', () => {
     expect(after.workouts.length).toBeGreaterThan(10)
     expect(after.bodyweight?.length).toBeGreaterThan(10)
     expect(after.settings.weeklyTarget).toBe(4)
+    expect(after.settings.pastWeeklyTargets).toEqual([{ target: 2, until: '2026-11-30' }])
+    expect(after.settings.restSound).toBe(false)
     expect(after.settings.plateConfig).toEqual(seed.settings.plateConfig)
     expect(after.exerciseMeta.find((m) => m.exerciseId === 'lib:Barbell_Squat')?.goal).toEqual({
       weightKg: 140,
@@ -127,6 +131,7 @@ describe('parseImport', () => {
     expect(err('{"workouts":[{"id":"w","startedAt":1},{"id":"w","startedAt":2}]}')).toBe('Duplicate workout id "w"')
     expect(err('{"settings":{"unit":"stone"}}')).toBe('settings: "unit" must be one of kg, lb')
     expect(err('{"settings":{"weeklyTarget":"four"}}')).toBe('settings: "weeklyTarget" must be a number')
+    expect(err('{"settings":{"pastWeeklyTargets":[{"until":"2026-11-30"}]}}')).toContain('settings.pastWeeklyTargets[0]')
     expect(err('{"settings":{"plateConfig":{"bar":{"kg":"heavy"}}}}')).toBe(
       'settings.plateConfig.bar: "kg" must be a number ≥ 0',
     )
