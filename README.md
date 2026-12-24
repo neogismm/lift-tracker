@@ -3,12 +3,14 @@
   Lift Tracker
 </h1>
 
+<h3 align="center">Know what to lift next.</h3>
+
 <p align="center">
-  An offline-first PWA built with React, TypeScript, Vite, Tailwind CSS and Supabase.
+  A workout tracker that suggests your next weights and reps, tracks your PRs and muscle balance, and works offline.
 </p>
 
 <p align="center">
-  <strong><a href="https://lift-tracker.smara.fyi">Open app ↗</a></strong>
+  <a href="https://lift-tracker.smara.fyi"><img src="docs/open-app.svg" width="148" height="44" alt="Open app"></a>
 </p>
 
 <p align="center">
