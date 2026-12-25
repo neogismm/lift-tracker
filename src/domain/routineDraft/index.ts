@@ -15,7 +15,12 @@ export type { StandardSplit } from './standard'
 /** Finished workouts needed before a draft means anything. */
 export const MIN_WORKOUTS = 3
 const MAX_PER_DAY = 8
-const MAX_NEW_PER_DAY = 2
+/** Added for gaps per day, at most. */
+const MAX_ADDED_PER_DAY = 2
+/** How much longer than usual one of the user's own days may get: first for lifts that take turns, then for gaps. */
+const MAX_LONGER = 2
+/** A lift done in at least this share of a day's workouts takes turns with others; less is an exception. */
+const TAKES_TURNS = 0.25
 /** On a standard split a day the user has never trained still gets this many exercises. */
 const MIN_STANDARD_DAY = 4
 /** New exercises start light on volume. */
@@ -120,8 +125,10 @@ interface PlanDay {
   share: (lift: Lift) => number
   /** How many of the rotation's days this lift should be on to keep doing it as often as now. */
   timesPerRotation: (lift: Lift) => number
-  /** Most exercises of the user's own it should hold. */
+  /** How many exercises they usually do that day. */
   size: number
+  /** The most it may hold. */
+  maxSize: number
   lifts: Lift[]
   order: (exercises: DraftExercise[]) => DraftExercise[]
 }
@@ -147,6 +154,7 @@ function ownPlan(days: Session[][]): PlanDay[] {
   return days.map((sessions) => {
     const counts = sessions.map((s) => s.lifts.size).sort((a, b) => a - b)
     const usual = counts[Math.min(counts.length - 1, Math.floor(counts.length * 0.75))]
+    const size = Math.max(MIN_STANDARD_DAY, Math.min(MAX_PER_DAY, usual))
     const position = (e: DraftExercise): number | undefined => {
       const at = sessions.flatMap((s) => [...s.lifts.values()].filter((l) => l.versions.has(e.exerciseId)).map((l) => l.position))
       return at.length > 0 ? at.reduce((a, b) => a + b, 0) / at.length : undefined
@@ -155,7 +163,8 @@ function ownPlan(days: Session[][]): PlanDay[] {
       sessions,
       share: (lift) => share(sessions, lift.key),
       timesPerRotation: (lift) => days.reduce((n, d) => n + share(d, lift.key), 0),
-      size: Math.max(MIN_STANDARD_DAY, Math.min(MAX_PER_DAY, usual)),
+      size,
+      maxSize: Math.min(MAX_PER_DAY, size + MAX_LONGER),
       lifts: [],
       // Their own order; an exercise that's new to this day follows the last one for the same muscles.
       order: (exercises) => {
@@ -185,6 +194,7 @@ function standardPlan({ history }: Context, days: readonly StandardDay[]): PlanD
     },
     timesPerRotation: (lift) => often(lift) * days.length,
     size: MAX_PER_DAY,
+    maxSize: MAX_PER_DAY,
     lifts: [],
     order: (exercises) => [...exercises].sort((a, b) => rank(a) - rank(b)),
   }))
@@ -193,16 +203,18 @@ function standardPlan({ history }: Context, days: readonly StandardDay[]): PlanD
 // ---------- the user's own lifts ----------
 
 /**
- * Everything done more than once lately. A one-off counts if its day has only come round once, or if it's
- * recent and all they do for that area.
+ * Everything done more than once lately. A one-off counts while its day has hardly come round yet, or if
+ * it's recent and nothing else trains that area regularly.
  */
 function regularLifts(history: TrainingHistory, own: readonly Session[][]): Lift[] {
   const lifts = [...history.lifts.values()]
   // Just started: too early to tell a one-off from a habit.
   if (history.sessions.length < 6) return lifts
-  const firstTime = own.filter((day) => day.length === 1).flat()
-  const only = (l: Lift) => l.area != null && lifts.every((o) => o === l || o.area !== l.area)
-  return lifts.filter((l) => l.times >= 2 || firstTime.some((s) => s.lifts.has(l.key)) || (l.age <= ONE_OFF_DAYS && only(l)))
+  const early = own.filter((day) => day.length <= 3).flat()
+  const covered = new Set(lifts.filter((l) => l.times >= 2).map((l) => l.area))
+  return lifts.filter(
+    (l) => l.times >= 2 || early.some((s) => s.lifts.has(l.key)) || (l.age <= ONE_OFF_DAYS && l.area != null && !covered.has(l.area)),
+  )
 }
 
 /** Core, forearms and unknown exercises get tacked on anywhere, so they don't belong to a kind of day. */
@@ -245,28 +257,34 @@ function placeLifts(plan: PlanDay[], { history, lifts }: Context): void {
       const pick = best.reduce((a, b) => (room(b.day) > room(a.day) ? b : a))
       pick.day.lifts.push(lift)
       // Comes on top of what they usually do that day.
-      if (homeless) pick.day.size = Math.min(MAX_PER_DAY, pick.day.size + 1)
+      if (homeless) {
+        pick.day.size = Math.min(MAX_PER_DAY, pick.day.size + 1)
+        pick.day.maxSize = Math.min(MAX_PER_DAY, pick.day.maxSize + 1)
+      }
       left = left.filter((d) => d !== pick)
     }
   }
 }
 
-/** The day's lifts, at most `size`: the ones done most, where a second one for the same area counts half. */
+/**
+ * The day's lifts, the ones done most first, where a second one for the same area counts half. As many as
+ * usual, and a few more if they take turns (deadlifts one week, rows the next).
+ */
 function trim(day: PlanDay): Lift[] {
   const left = [...day.lifts].sort((a, b) => day.share(b) - day.share(a) || b.times - a.times)
   const kept: Lift[] = []
   const value = (lift: Lift) => day.share(lift) / (1 + (lift.area ? kept.filter((l) => l.area === lift.area).length : 0))
-  while (kept.length < day.size && left.length > 0) {
+  while (left.length > 0 && kept.length < day.maxSize) {
     const next = left.reduce((a, b) => (value(b) > value(a) ? b : a))
-    kept.push(next)
     left.splice(left.indexOf(next), 1)
+    if (kept.length < day.size || day.share(next) >= TAKES_TURNS) kept.push(next)
   }
   return kept
 }
 
 /** With two middles: the lower one for sets, so a draft never adds work; the upper one for reps, where tired last sets pull it down. */
-const lowerMedian = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? 1
-const upperMedian = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+const lowerMedian = (values: number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)]
+const upperMedian = (values: number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 const REP_RANGES = [[1, 3], [3, 6], [5, 8], [6, 10], [8, 12], [10, 15], [12, 20], [15, 30]] as const
 
 function repRange(reps: number | undefined, settings: DraftInput['settings']): readonly [number, number] {
@@ -286,12 +304,15 @@ function toExercise(lift: Lift, day: PlanDay, { history, settings }: Context): D
     const amounts = s.lifts.get(lift.key)?.versions.get(main.exercise.id)
     return amounts ? [amounts] : []
   })
-  const amount = upperMedian(done.flat().filter((n) => n > 0))
+  // Per workout, so 5 × 3 one week and 3 × 10 the next don't end up as 3 × 3.
+  const usual = done.map((sets) => ({ sets: sets.length, amount: upperMedian(sets.filter((n) => n > 0)) }))
+  const amount = upperMedian(usual.flatMap((u) => u.amount ?? []))
   const [repMin, repMax] = isTimed(main.exercise) ? [0, 0] : repRange(amount, settings)
+  const alike = isTimed(main.exercise) ? usual : usual.filter((u) => repRange(u.amount, settings)[0] === repMin)
   return {
     exerciseId: main.exercise.id,
     ...(lift.area ? { area: lift.area } : {}),
-    sets: Math.min(MAX_SETS, lowerMedian(done.map((d) => d.length))),
+    sets: Math.min(MAX_SETS, lowerMedian(alike.map((u) => u.sets)) ?? 1),
     repMin,
     repMax,
     ...(isTimed(main.exercise) ? { targetSeconds: Math.min(MAX_SECONDS, Math.max(5, Math.round((amount ?? NEW_SECONDS) / 5) * 5)) } : {}),
@@ -320,7 +341,7 @@ function planGaps(plan: PlanDay[], ctx: Context): DraftExercise[][] {
   const out: DraftExercise[][] = plan.map(() => [])
   const hasRoom = (i: number) => {
     const size = plan[i].lifts.length + out[i].length
-    return size < MAX_PER_DAY && (out[i].length < MAX_NEW_PER_DAY || (plan[i].standard != null && size < MIN_STANDARD_DAY))
+    return size < plan[i].maxSize && (out[i].length < MAX_ADDED_PER_DAY || (plan[i].standard != null && size < MIN_STANDARD_DAY))
   }
   for (const gap of GAPS) {
     if (plan.some((d) => d.lifts.some((l) => l.area === gap.area))) continue

@@ -76,6 +76,9 @@ describe('areaOf', () => {
     for (const name of ['L-sit', 'Crunch hold', 'Trunk hold', 'Farmers walk']) {
       expect(isLift(custom(name, { kind: 'duration' })), name).toBe(true)
     }
+    for (const name of ['Treadmill', 'Elliptical', 'Rowing machine', 'Yoga', 'Jump rope']) {
+      expect(isLift(custom(name, { kind: 'duration' })), name).toBe(false)
+    }
     expect(areaOf(named('Hamstring Stretch'))).toBeUndefined()
   })
 })

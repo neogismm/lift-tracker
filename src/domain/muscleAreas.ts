@@ -112,13 +112,16 @@ const HOLDS = new Set(
   ].map((id) => `lib:${id}`),
 )
 
+const NOT_LIFTING =
+  /stretch|mobility|warm.?up|cool.?down|cardio|treadmill|elliptical|stair|cross.?trainer|foam roll|yoga|pilates|hiit|boxing|\b(run|running|jog|jogging|walk|walking|hike|hiking|bike|biking|cycle|cycling|spinning|rower|rowing|swim|swimming|jump rope|skipping|sprints?|basketball|football|tennis)\b/
+
 /** False for cardio, stretches and warm-up drills, which don't belong in a drafted routine. */
 export function isLift(exercise: Exercise): boolean {
   if (exercise.kind === 'distance') return false
   if (exercise.kind === 'duration') {
     if (!exercise.isCustom) return HOLDS.has(exercise.id)
     const n = exercise.name.toLowerCase()
-    return /farmer|suitcase|yoke|carry/.test(n) || !/stretch|mobility|warm.?up|cardio|\b(run|running|jog|jogging|walk|walking|bike|biking|cycling)\b/.test(n)
+    return /farmer|suitcase|yoke|carry/.test(n) || !NOT_LIFTING.test(n)
   }
   return true
 }

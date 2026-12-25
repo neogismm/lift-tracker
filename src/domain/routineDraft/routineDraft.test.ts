@@ -55,6 +55,8 @@ const back: Did[] = [['Lat Pulldown (Cable)', 4, 10], ['Seated Row (Cable)', 4, 
 const legDay: Did[] = [['Squat (Barbell)', 4, 6], ['Leg Press (Machine)', 3, 11], ['Lying Leg Curl (Machine)', 3, 12], ['Standing Calf Raise (Machine)', 4, 14]]
 const shoulders: Did[] = [['Shoulder Press (Dumbbell)', 4, 8], ['Lateral Raise (Dumbbell)', 4, 12], ['Reverse Fly (Dumbbell)', 3, 14], ['Shrug (Barbell)', 3, 12]]
 const arms: Did[] = [['Biceps Curl (Barbell)', 4, 9], ['Hammer Curl (Dumbbell)', 3, 10], ['Triceps Pushdown (Cable)', 4, 11], ['Skullcrusher (EZ Bar)', 3, 10]]
+const upperA: Did[] = [['Bench Press (Barbell)', 4, 6], ['Bent Over Row (Barbell)', 4, 8], ['Lateral Raise (Dumbbell)', 3, 14], ['Triceps Pushdown (Cable)', 3, 12], ['Biceps Curl (Barbell)', 3, 10]]
+const upperB: Did[] = [['Incline Bench Press (Dumbbell)', 4, 9], ['Lat Pulldown (Cable)', 4, 10], ['Face Pull (Cable)', 3, 14], ['Skullcrusher (EZ Bar)', 3, 10], ['Hammer Curl (Dumbbell)', 3, 10]]
 const fullBody: Did[] = [['Squat (Barbell)', 3, 6], ['Bench Press (Barbell)', 3, 6], ['Bent Over Row (Barbell)', 3, 7]]
 
 function shuffled(count: number): Workout[] {
@@ -158,8 +160,6 @@ describe('days', () => {
   })
 
   it('keeps A and B days apart despite one odd session', () => {
-    const upperA: Did[] = [['Bench Press (Barbell)', 4, 6], ['Bent Over Row (Barbell)', 4, 8], ['Lateral Raise (Dumbbell)', 3, 14], ['Triceps Pushdown (Cable)', 3, 12], ['Biceps Curl (Barbell)', 3, 10]]
-    const upperB: Did[] = [['Incline Bench Press (Dumbbell)', 4, 9], ['Lat Pulldown (Cable)', 4, 10], ['Face Pull (Cable)', 3, 14], ['Skullcrusher (EZ Bar)', 3, 10], ['Hammer Curl (Dumbbell)', 3, 10]]
     const odd: Did[] = [['Chest Press (Leverage Machine)', 3, 10], ['Seated Row (Machine)', 3, 10], ['Shoulder Press (Machine)', 3, 10], ['Biceps Curl (Machine)', 3, 10], ['Seated Dip (Machine)', 3, 10]]
     const workouts = Array.from({ length: 24 }, (_, i) => workout((23 - i) * 1.75, i === 10 ? odd : [upperA, legDay, upperB, legsB][i % 4]))
     const names = exerciseNames(draft(workouts)!).flat()
@@ -170,6 +170,40 @@ describe('days', () => {
     const days = [chest, back, legDay, shoulders, [...arms, ['Bench Dip', 3, 12] as Did]]
     const d = draft(rotate(days, 8, 1.4))!
     expect(new Set(dayNames(d))).toEqual(new Set(['Chest', 'Back', 'Legs', 'Shoulders', 'Arms']))
+    expect(exerciseNames(d).flat()).toEqual(expect.arrayContaining(days.flat().map(([name]) => name)))
+  })
+
+  it.each([
+    ['upper/lower A/B', [upperA, legDay, upperB, legsB]],
+    ['push/pull/legs A/B', [push, pull, legs, pushB, pullB, legsB]],
+    ['full body A/B/C', [fullBody, [['Deadlift (Barbell)', 3, 5], ['Overhead Press (Barbell)', 3, 6], ['Lat Pulldown (Cable)', 3, 10]], [['Leg Press (Machine)', 3, 12], ['Incline Bench Press (Dumbbell)', 3, 9], ['Seated Row (Cable)', 3, 10]]]],
+    ['one muscle a day', [chest, back, legDay, shoulders, arms]],
+  ] as [string, Did[][]][])('has every day and exercise of %s from the first round on', (_, days) => {
+    for (let n = days.length; n <= days.length * 4; n++) {
+      const d = draft(rotate(days, n, 1.5))!
+      expect(d.days, `${n} workouts`).toHaveLength(days.length)
+      expect(exerciseNames(d).flat(), `${n} workouts`).toEqual(expect.arrayContaining(days.flat().map(([name]) => name)))
+    }
+  })
+
+  it('keeps a day they skipped in the second week', () => {
+    const did = [chest, back, legDay, shoulders, arms, chest, legDay, shoulders]
+    const d = draft(did.map((day, i) => workout((did.length - 1 - i) * 1.5, day)))!
+    expect(new Set(dayNames(d))).toEqual(new Set(['Chest', 'Back', 'Legs', 'Shoulders', 'Arms']))
+  })
+
+  it('keeps six days when a few workouts were done elsewhere', () => {
+    const home: Did[] = [['Push-Up', 4, 15], ['Pike Push-Up', 3, 10], ['Bench Dip', 3, 15]]
+    const days = [push, pull, legs, pushB, pullB, legsB]
+    const d = draft(Array.from({ length: 36 }, (_, i) => workout((35 - i) * 1.2, i === 18 || i === 27 ? home : days[i % 6])))!
+    expect(exerciseNames(d).flat()).toEqual(expect.arrayContaining(days.flat().map(([name]) => name)))
+  })
+
+  it("isn't thrown by one week in another gym", () => {
+    const upper: Did[] = [['Push-Up', 4, 15], ['Inverted Row', 4, 10], ['Pike Push-Up', 3, 10]]
+    const lower: Did[] = [['Bodyweight Squat', 4, 25], ['Single-Leg Glute Bridge', 3, 15]]
+    const days = [upperA, legDay]
+    const d = draft(Array.from({ length: 28 }, (_, i) => workout((27 - i) * 1.75, (i < 24 ? days : [upper, lower])[i % 2])))!
     expect(exerciseNames(d).flat()).toEqual(expect.arrayContaining(days.flat().map(([name]) => name)))
   })
 
@@ -203,6 +237,38 @@ describe('exercises', () => {
     const workouts = [workout(30, [['Reverse Fly (Dumbbell)', 3, 14]]), ...rotate([push, pull, legs], 12, 2)]
     const rear = draft(workouts)!.days.flatMap((d) => d.exercises).filter((e) => e.area === 'shoulders.rear')
     expect(rear).toMatchObject([{ exerciseId: byName.get('Reverse Fly (Dumbbell)')!.id, fillsGap: true, isNew: false, timesDone: 1 }])
+  })
+
+  it('keeps exercises that take turns, before adding any', () => {
+    const rest: Did[] = [['Lat Pulldown (Cable)', 3, 10], ['Seated Row (Cable)', 3, 10], ['Face Pull (Cable)', 3, 15], ['Hammer Curl (Dumbbell)', 3, 10], ['Biceps Curl (Dumbbell)', 3, 10]]
+    const deadlift: Did[] = [['Deadlift (Barbell)', 1, 5], ...rest]
+    const row: Did[] = [['Bent Over Row (Barbell)', 4, 5], ...rest]
+    for (const n of [12, 24, 36]) {
+      const names = exerciseNames(draft(rotate([push, deadlift, legs, push, row, legs], n, 1.2))!).flat()
+      expect(names, `${n} workouts`).toEqual(expect.arrayContaining(['Deadlift (Barbell)', 'Bent Over Row (Barbell)']))
+    }
+  })
+
+  it('takes sets and reps from the same workouts when heavy and light alternate', () => {
+    const heavy: Did[] = [['Squat (Barbell)', 5, 3], ['Bench Press (Barbell)', 3, 10]]
+    const light: Did[] = [['Squat (Barbell)', 3, 10], ['Bench Press (Barbell)', 5, 3]]
+    for (const e of draft(rotate([heavy, light], 12, 3))!.days[0].exercises.filter((x) => !x.isNew)) {
+      expect([[5, 1, 3], [3, 5, 10]]).toContainEqual([e.sets, e.repMin, e.repMax])
+    }
+  })
+
+  it('keeps what a beginner tried, when nothing is regular yet', () => {
+    const tries: Did[][] = [
+      [['Leg Press (Machine)', 3, 12], ['Chest Press (Machine)', 3, 10], ['Lat Pulldown (Cable)', 3, 10]],
+      [['Squat (Barbell)', 3, 8], ['Pec Deck (Machine)', 3, 12], ['Seated Row (Machine)', 3, 10]],
+      [['Leg Extension (Machine)', 3, 12], ['Bench Press (Barbell)', 3, 8], ['Seated Row (Cable)', 3, 10]],
+      [['Hack Squat (Machine)', 3, 10], ['Shoulder Press (Machine)', 3, 10], ['Underhand Pulldown (Cable)', 3, 10]],
+      [['Leg Press (Machine)', 3, 12], ['Incline Bench Press (Dumbbell)', 3, 10], ['One-Arm Row (Dumbbell)', 3, 10]],
+      [['Lunge (Dumbbell)', 3, 10], ['Chest Press (Machine)', 3, 10], ['Pull-Up', 3, 5]],
+    ]
+    const d = draft(tries.map((did, i) => workout((5 - i) * 2.5, did)))!
+    const status = draftCoverage(d.days, library)
+    for (const area of ['legs.quads', 'back.mid', 'back.lats'] as const) expect(status([area]), area).toBe('yours')
   })
 
   it('finds room for abs done on days of their own', () => {

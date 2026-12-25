@@ -62,29 +62,25 @@ const oldestFirst = (sessions: readonly Session[]) => [...sessions].sort((a, b) 
 /** How many of `sessions` came after the last one of `day`. */
 const since = (day: readonly Session[], sessions: readonly Session[]) => sessions.filter((s) => s.workout.startedAt > latest(day)).length
 
+/** Until there are this many workouts per kind, one done only once may still be part of the plan. */
+const EARLY_DAYS = 3
+const EARLY_VARIANTS = 2
+
 /**
- * Splits "Full body" into A and B (or "Push" into two variants) when the lifts really alternate. Variants
- * that aren't done any more are left out, so a new programme replaces the old one instead of joining it.
+ * Splits "Full body" into A and B (or "Push" into two variants) when the lifts differ. Variants that
+ * aren't done any more are left out, so a new programme replaces the old one instead of joining it.
  */
 function splitVariants(day: Session[]): Session[][] {
-  if (day.length < 4) return [day]
-  // One odd session (another gym, a machine taken) isn't a variant.
-  const variants = cluster(day, liftOverlap, SAME_VARIANT).filter((v) => v.length >= 2)
+  const all = cluster(day, liftOverlap, SAME_VARIANT)
+  // Later on, one odd session (another gym, a machine taken) isn't a variant.
+  const variants = day.length < EARLY_VARIANTS * all.length ? all : all.filter((v) => v.length >= 2)
   const sorted = oldestFirst(variants.flat())
-  if (variants.length < 2 || sorted.length < day.length * MOSTLY) return [day]
-  const current = variants.filter((v) => {
+  if (variants.length < 2 || variants.length > MAX_DAYS || sorted.length < day.length * MOSTLY) return [day]
+  return variants.filter((v) => {
     const runs = sorted.filter((s, i) => v.includes(s) && !v.includes(sorted[i - 1])).length
     // Done in one stretch and then no more: replaced. Otherwise it gets two rotations to come back.
-    return since(v, sorted) < (runs === 1 ? 2 : 2 * variants.length)
+    return since(v, sorted) < (runs === 1 ? variants.length + 1 : 2 * variants.length)
   })
-  return current.length <= 3 ? current : [day]
-}
-
-/** True when the workouts go round in a fixed order, e.g. the second week of a five-day split. */
-function inRotation(typed: readonly Session[], days: readonly Session[][]): boolean {
-  const n = days.length
-  const dayOf = (s: Session) => days.findIndex((d) => d.includes(s))
-  return n <= MAX_DAYS && typed.length > n && typed.every((s, i) => i < n || dayOf(s) === dayOf(typed[i - n]))
 }
 
 /**
@@ -97,17 +93,15 @@ export function findOwnDays(sessions: readonly Session[]): Session[][] | null {
   const weight = (day: Session[]) => day.reduce((n, s) => n + s.weight, 0)
 
   let days = cluster(typed, muscleLikeness, SAME_DAY)
-  // With only a handful of workouts every one of them is worth keeping; later, a one-off isn't a day.
-  if (typed.length >= 6 && !inRotation(typed, days)) {
+  if (days.length > MAX_DAYS || (typed.length >= 6 && typed.length >= EARLY_DAYS * days.length)) {
     const regular = days.filter((d) => d.length >= 2)
     if (regular.flat().length < typed.length * MOSTLY) return null
     days = regular
   }
   // A day skipped for two whole rotations has been dropped, e.g. after switching to another split.
-  const current = days.filter((d) => since(d, typed) < Math.max(5, 2 * days.length)).map(splitVariants)
-  if (current.length === 0) return null
-  const split = current.flat()
-  return (split.length <= MAX_DAYS ? split : current.map((variants) => variants.flat()))
+  const split = days.filter((d) => since(d, typed) < Math.max(5, 2 * days.length)).flatMap(splitVariants)
+  if (split.length === 0) return null
+  return split
     .sort((a, b) => weight(b) - weight(a))
     .slice(0, MAX_DAYS)
     .sort((a, b) => latest(a) - latest(b))
