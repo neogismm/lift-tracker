@@ -6,6 +6,8 @@ Tailwind 4, Recharts, Supabase (Auth + Postgres + Realtime), Firebase Hosting, V
 ## Architecture
 - `src/domain/` — pure TS, no React: `types.ts` (source of truth), units, 1RM, history, rotation,
   progression engine (`suggestNext`, rules in `engine.ts`), analytics (PRs, trends), export/import.
+  `routineDraft/` drafts a routine from logged workouts (rules only, no AI; offered on the Routines tab, never on Today),
+  using the finer muscle areas in `muscleAreas.ts` (derived from exercise names, never stored).
 - `src/data/` — `Store` interface (localStorage, or Supabase via `syncedStore.ts` + `syncEngine.ts`: IndexedDB cache,
   offline outbox, pull/realtime), React hooks (`hooks.ts`), exercise library.
 - Friends (cloud only, online only — no cache/outbox): `src/data/supabaseSocial.ts` wraps the social RPCs,

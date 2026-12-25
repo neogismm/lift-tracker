@@ -3,6 +3,7 @@ import { EmptyState, Page, PageHeader } from '../components/ui'
 import { useRoutines } from '../data/hooks'
 import { NewRoutine } from '../features/routines/NewRoutine'
 import { RoutineEditor } from '../features/routines/RoutineEditor'
+import { SuggestedRoutine } from '../features/routines/SuggestedRoutine'
 import { paths } from '../paths'
 
 export default function RoutineEdit() {
@@ -10,6 +11,7 @@ export default function RoutineEdit() {
   const routine = useRoutines().find((r) => r.id === id)
 
   if (id === 'new') return <NewRoutine />
+  if (id === 'suggested') return <SuggestedRoutine />
   if (!routine) {
     return (
       <>
