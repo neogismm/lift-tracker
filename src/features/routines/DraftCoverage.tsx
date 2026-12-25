@@ -5,10 +5,10 @@ import type { Exercise } from '../../domain/types'
 
 const STATUS: Record<AreaStatus, { className: string; label: string }> = {
   yours: { className: 'border-transparent bg-border/80 text-text', label: 'You train this' },
-  new: { className: 'border-transparent bg-accent font-semibold text-accent-ink', label: 'Added' },
+  added: { className: 'border-transparent bg-accent font-semibold text-accent-ink', label: 'Added' },
   none: { className: 'border-dashed border-field text-muted', label: 'Not covered' },
 }
-const ORDER: AreaStatus[] = ['yours', 'new', 'none']
+const ORDER: AreaStatus[] = ['yours', 'added', 'none']
 
 /** Every muscle area at a glance: trained already, added by the draft, or not covered. */
 export function DraftCoverage({ days, byId }: { days: readonly DraftDay[]; byId: Map<string, Exercise> }) {
@@ -33,7 +33,7 @@ export function DraftCoverage({ days, byId }: { days: readonly DraftDay[]; byId:
                   key={cell.label}
                   className={`flex min-h-7 flex-auto items-center justify-center rounded-md border px-1 text-xs whitespace-nowrap ${STATUS[cell.status].className}`}
                 >
-                  {cell.status === 'new' && <span aria-hidden>+</span>}
+                  {cell.status === 'added' && <span aria-hidden>+</span>}
                   {cell.label}
                   <span className="sr-only">: {STATUS[cell.status].label.toLowerCase()}</span>
                 </span>

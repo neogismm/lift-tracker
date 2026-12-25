@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { CheckIcon, ChevronIcon } from '../../components/icons'
 import { Button, Card, EmptyState, Page, PageHeader, Sheet } from '../../components/ui'
 import { store, useData, useExercises } from '../../data/hooks'
@@ -8,8 +8,8 @@ import {
   draftRoutine,
   draftToRoutine,
   swapDraftExercise,
-  type DraftDay,
   type DraftExercise,
+  type RoutineDraft,
   type SplitChoice,
 } from '../../domain/routineDraft'
 import { paths } from '../../paths'
@@ -27,19 +27,40 @@ const SPLIT_HINT: Record<Exclude<SplitChoice, 'own'>, string> = {
   'push-pull-legs': 'Three days in rotation. Suits 5 or 6 days a week.',
 }
 
+/** The choices made on this screen, for coming Back to it. Belongs to one history entry. */
+let kept: { entry: string; split?: SplitChoice; edited: RoutineDraft | null } | undefined
+
 /** `/routines/suggested`: review the drafted routine, change it, then save it as a normal one. */
 export function SuggestedRoutine() {
   const navigate = useNavigate()
+  const { key: entry } = useLocation()
   const { workouts, settings, routines } = useData()
   const { byId } = useExercises()
-  const [split, setSplit] = useState<SplitChoice>()
-  /** The user's changes; until then the draft follows the data (more may still be syncing in). */
-  const [edited, setEdited] = useState<DraftDay[] | null>(null)
+  const [split, setSplit] = useState(kept?.entry === entry ? kept.split : undefined)
+  /** The draft with the user's changes; until then it follows the data (more may still be syncing in). */
+  const [edited, setEdited] = useState(kept?.entry === entry ? kept.edited : null)
   const [choosingSplit, setChoosingSplit] = useState(false)
-  const [picked, setPicked] = useState<{ day: number; exercise: DraftExercise } | null>(null)
+  /** The tapped exercise and the draft it was tapped in, which may have been redrafted since. */
+  const [picked, setPicked] = useState<{ draft: RoutineDraft; day: number; exercise: DraftExercise } | null>(null)
   const undo = useUndoNotice()
+  const cards = useRef<HTMLDivElement>(null)
+  /** The row to focus once it's there: a changed row is a new element, so the sheet can't give focus back. */
+  const focusNext = useRef<{ day: number; row: number } | null>(null)
 
-  const draft = useMemo(
+  useEffect(() => {
+    kept = { entry, split, edited }
+  }, [entry, split, edited])
+
+  useEffect(() => {
+    const at = focusNext.current
+    if (!at) return
+    focusNext.current = null
+    const rows = cards.current?.querySelectorAll<HTMLElement>(`[data-day="${at.day}"] button`)
+    const row = rows?.[Math.min(at.row, rows.length - 1)] ?? cards.current
+    row?.focus({ preventScroll: true })
+  }, [edited])
+
+  const drafted = useMemo(
     () => draftRoutine({ workouts, exercisesById: byId, settings, split }),
     [workouts, byId, settings, split],
   )
@@ -48,6 +69,7 @@ export function SuggestedRoutine() {
     return own?.split === 'own' ? own.days.map((d) => d.name).join(', ') : ''
   }, [workouts, byId, settings])
 
+  const draft = edited ?? drafted
   if (!draft) {
     return (
       <>
@@ -58,22 +80,25 @@ export function SuggestedRoutine() {
       </>
     )
   }
+  const { days } = draft
 
-  const days = edited ?? draft.days
-
-  function change(day: number, exercise: DraftExercise, next: DraftExercise | null) {
-    setEdited(
-      days.map((d, i) =>
-        i === day ? { ...d, exercises: d.exercises.flatMap((e) => (e === exercise ? (next ? [next] : []) : [e])) } : d,
-      ),
-    )
+  /** Replaces the tapped exercise, or takes it out. */
+  function change({ draft: from, day, exercise }: NonNullable<typeof picked>, next: DraftExercise[]) {
+    const row = from.days[day].exercises.indexOf(exercise)
+    focusNext.current = { day, row }
+    setEdited(withRow(from, day, row, 1, next))
+    setPicked(null)
+    return row
   }
 
-  function remove({ day, exercise }: { day: number; exercise: DraftExercise }) {
-    const before = edited
-    change(day, exercise, null)
-    setPicked(null)
-    undo.show(`${exerciseName(byId, exercise.exerciseId)} removed`, () => setEdited(before))
+  function remove(target: NonNullable<typeof picked>) {
+    const { day, exercise } = target
+    const row = change(target, [])
+    undo.show(`${exerciseName(byId, exercise.exerciseId)} removed`, () => {
+      focusNext.current = { day, row }
+      // Back into the draft as it is by then, so later changes stay.
+      setEdited((now) => now && withRow(now, day, row, 0, [exercise]))
+    })
   }
 
   function chooseSplit(next: SplitChoice) {
@@ -85,7 +110,7 @@ export function SuggestedRoutine() {
   }
 
   function use() {
-    const routine = draftToRoutine({ split: draft!.split, days }, newId, Date.now())
+    const routine = draftToRoutine(draft!, newId, Date.now())
     store.saveRoutine(routine)
     // An active routine without exercises (an untouched template) is nothing to train with.
     const active = routines.find((r) => r.id === settings.activeRoutineId)
@@ -113,38 +138,40 @@ export function SuggestedRoutine() {
 
         <DraftCoverage days={days} byId={byId} />
 
-        {days.map((day, i) =>
-          day.exercises.length === 0 ? null : (
-            <Card key={`${draft.split}-${i}`} className="px-4 py-2">
-              <div className="flex min-h-11 items-center justify-between gap-3">
-                <h2 className="min-w-0 truncate text-[0.9375rem] font-semibold">{day.name}</h2>
-                <span className="shrink-0 text-[0.8125rem] text-muted">
-                  {day.exercises.length} {day.exercises.length === 1 ? 'exercise' : 'exercises'}
-                </span>
-              </div>
-              <ul className="divide-y divide-border/40 border-t border-border/40">
-                {day.exercises.map((e) => (
-                  <li key={e.exerciseId}>
-                    <button
-                      type="button"
-                      onClick={() => setPicked({ day: i, exercise: e })}
-                      className="-mx-2 flex min-h-13 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors active:bg-surface-2"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="line-clamp-2 text-sm leading-snug">{exerciseName(byId, e.exerciseId)}</span>
-                        <span className="mt-0.5 block text-xs text-muted tabular-nums">
-                          {draftPrescription(e, byId.get(e.exerciseId)?.kind)} · {draftSource(e)}
+        <div ref={cards} tabIndex={-1} className="flex flex-col gap-4 outline-none">
+          {days.map((day, i) =>
+            day.exercises.length === 0 ? null : (
+              <Card key={`${draft.split}-${i}`} className="px-4 py-2">
+                <div className="flex min-h-11 items-center justify-between gap-3">
+                  <h2 className="min-w-0 truncate text-[0.9375rem] font-semibold">{day.name}</h2>
+                  <span className="shrink-0 text-[0.8125rem] text-muted">
+                    {day.exercises.length} {day.exercises.length === 1 ? 'exercise' : 'exercises'}
+                  </span>
+                </div>
+                <ul data-day={i} className="divide-y divide-border/40 border-t border-border/40">
+                  {day.exercises.map((e) => (
+                    <li key={e.exerciseId}>
+                      <button
+                        type="button"
+                        onClick={() => setPicked({ draft, day: i, exercise: e })}
+                        className="-mx-2 flex min-h-13 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors active:bg-surface-2"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 text-sm leading-snug">{exerciseName(byId, e.exerciseId)}</span>
+                          <span className="mt-0.5 block text-xs text-muted tabular-nums">
+                            {draftPrescription(e, byId.get(e.exerciseId)?.kind)} · {draftSource(e)}
+                          </span>
                         </span>
-                      </span>
-                      {e.isNew && <Badge>New</Badge>}
-                      <ChevronIcon className="shrink-0 text-muted" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ),
-        )}
+                        {e.isNew && <Badge>New</Badge>}
+                        <ChevronIcon className="shrink-0 text-muted" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ),
+          )}
+        </div>
       </Page>
 
       <div className="above-tab-bar glass sticky z-10 border-t border-border/60">
@@ -182,9 +209,9 @@ export function SuggestedRoutine() {
           <div className="flex flex-col gap-4 p-4">
             <div>
               <p className="text-[0.8125rem] text-muted">
-                {days[picked.day]?.name} · {draftPrescription(picked.exercise, byId.get(picked.exercise.exerciseId)?.kind)}
+                {picked.draft.days[picked.day].name} · {draftPrescription(picked.exercise, byId.get(picked.exercise.exerciseId)?.kind)}
               </p>
-              <p className="mt-2 text-sm">{draftReason(picked.exercise, draft.workoutsUsed, byId)}</p>
+              <p className="mt-2 text-sm">{draftReason(picked.exercise, picked.draft.workoutsUsed, byId)}</p>
             </div>
             {picked.exercise.alternatives.length > 0 && (
               <div>
@@ -194,10 +221,7 @@ export function SuggestedRoutine() {
                     <li key={a.exerciseId}>
                       <button
                         type="button"
-                        onClick={() => {
-                          change(picked.day, picked.exercise, swapDraftExercise(picked.exercise, a.exerciseId, byId))
-                          setPicked(null)
-                        }}
+                        onClick={() => change(picked, [swapDraftExercise(picked.exercise, a.exerciseId, byId)])}
                         className="flex min-h-12 w-full items-center gap-2 text-left text-sm active:text-accent"
                       >
                         <span className="min-w-0 flex-1">{exerciseName(byId, a.exerciseId)}</span>
@@ -217,4 +241,12 @@ export function SuggestedRoutine() {
       <UndoToast notice={undo.notice} onDismiss={undo.dismiss} />
     </>
   )
+}
+
+/** The draft with `count` of a day's exercises, from `row` on, replaced by `next`. */
+function withRow(draft: RoutineDraft, day: number, row: number, count: number, next: DraftExercise[]): RoutineDraft {
+  return {
+    ...draft,
+    days: draft.days.map((d, i) => (i === day ? { ...d, exercises: [...d.exercises.slice(0, row), ...next, ...d.exercises.slice(row + count)] } : d)),
+  }
 }

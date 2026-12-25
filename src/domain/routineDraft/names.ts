@@ -41,6 +41,7 @@ export function describeDay(exercises: readonly NamedExercise[]): string {
   let labels: string[] = named.map(([l]) => l)
   const has = (l: Label) => labels.includes(l)
 
+  if (has('Legs') && sets.has('Chest') && sets.has('Back')) return 'Full body'
   if (has('Legs')) return labels.length === 1 ? 'Legs' : labels.length === 2 ? labels.join(' & ') : 'Full body'
   if (sets.has('Chest') && sets.has('Back') && sets.has('Shoulders')) return 'Upper body'
   if (sets.has('Chest') && sets.has('Shoulders') && sets.has('Triceps') && !has('Back') && !has('Biceps')) return 'Push'
@@ -48,7 +49,7 @@ export function describeDay(exercises: readonly NamedExercise[]): string {
   return labels.length <= 2 ? labels.join(' & ') : 'Upper body'
 }
 
-/** A name the user gave at least two of these workouts, most used first. */
+/** The name the user gave at least half of these workouts, and more than one. */
 function usualName(workoutNames: readonly string[]): string | undefined {
   const used = new Map<string, number>()
   for (const raw of workoutNames) {
@@ -56,7 +57,7 @@ function usualName(workoutNames: readonly string[]): string | undefined {
     if (!isAutoName(name)) used.set(name, (used.get(name) ?? 0) + 1)
   }
   const [best] = [...used.entries()].sort((a, b) => b[1] - a[1])
-  return best && best[1] >= 2 ? best[0] : undefined
+  return best && best[1] >= 2 && best[1] >= workoutNames.length / 2 ? best[0] : undefined
 }
 
 /** One name per day; days that would share a name become "Upper body A" and "Upper body B". */

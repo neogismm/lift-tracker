@@ -47,6 +47,9 @@ export function draftReason(e: DraftExercise, workoutsUsed: number, byId: Map<st
   if (e.isNew) {
     return `${gapLabel(e)}: nothing you do regularly covers this, so the draft adds one exercise. It starts at ${e.sets} sets.`
   }
+  if (e.fillsGap) {
+    return `${gapLabel(e)}: nothing you do regularly covers this, so the draft adds one you've done before (${times(e.timesDone)} in your last ${workoutsUsed} workouts).`
+  }
   const did = `You did this in ${e.timesDone} of your last ${workoutsUsed} workouts.`
   const versions = e.alternatives.filter((a) => a.timesDone > 0)
   if (versions.length === 0) return did

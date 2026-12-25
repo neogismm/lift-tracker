@@ -43,14 +43,29 @@ describe('areaOf', () => {
     ['Seated Leg Curl (Machine)', 'legs.curl'],
     ['Standing Calf Raise (Machine)', 'legs.calves'],
     ['Hanging Leg Raise', 'core.abs'],
+    ['Trap Bar Deadlift', 'legs.hinge'],
+    ['Swing (Kettlebell)', 'legs.hinge'],
+    ['Bench Press - Powerlifting (Barbell)', 'chest.mid'],
+    ['Floor Press (Dumbbell)', 'chest.mid'],
+    ['Close-Grip Bench Press (Barbell)', 'triceps.outer'],
+    ['Hip Adduction (Cable)', 'other.hips'],
   ])('%s → %s', (name, area) => {
     expect(areaOf(named(name))).toBe(area)
   })
 
-  it('reads the muscle from the name of a custom exercise saved without one', () => {
-    expect(areaOf(custom('Hotel gym incline chest press'))).toBe('chest.upper')
-    expect(areaOf(custom('Standing wrist curl'))).toBe('other.forearms')
-    expect(areaOf(custom('My favourite thing'))).toBeUndefined()
+  it.each([
+    ['Hotel gym incline chest press', 'chest.upper'],
+    ['Standing wrist curl', 'other.forearms'],
+    ['Wide grip lat pulldown', 'back.lats'],
+    ['Close grip row', 'back.mid'],
+    ['Chest supported row', 'back.mid'],
+    ['Grip trainer', 'other.forearms'],
+    ['Shoulder shrugs', 'back.traps'],
+    ['Reverse fly', 'shoulders.rear'],
+    ['Weighted dips', 'chest.lower'],
+    ['My favourite thing', undefined],
+  ])('reads the muscle of a custom exercise saved without one: %s → %s', (name, area) => {
+    expect(areaOf(custom(name))).toBe(area)
   })
 
   it('leaves out stretches and cardio, keeps holds', () => {
@@ -58,7 +73,9 @@ describe('areaOf', () => {
     expect(isLift(named('Stairmaster'))).toBe(false)
     expect(isLift(named('Hamstring Stretch'))).toBe(false)
     expect(isLift(custom('Morning run', { kind: 'duration' }))).toBe(false)
-    expect(isLift(custom('L-sit', { kind: 'duration' }))).toBe(true)
+    for (const name of ['L-sit', 'Crunch hold', 'Trunk hold', 'Farmers walk']) {
+      expect(isLift(custom(name, { kind: 'duration' })), name).toBe(true)
+    }
     expect(areaOf(named('Hamstring Stretch'))).toBeUndefined()
   })
 })

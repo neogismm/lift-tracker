@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { LIBRARY } from '../../data/library'
 import { AREA_ROWS, areaOf, isLift } from '../muscleAreas'
 import type { Exercise, Workout } from '../types'
+import { GAPS } from './standard'
 import { draftCoverage, draftRoutine, draftToRoutine, swapDraftExercise, workoutsUntilDraft, type RoutineDraft, type SplitChoice } from '.'
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 0, 30, 12)
-const settings = { defaultSets: 3, defaultRepMin: 5, defaultRepMax: 10 }
+const settings = { defaultRepMin: 5, defaultRepMax: 10 }
 const byName = new Map(LIBRARY.map((e) => [e.name, e]))
 const library = new Map(LIBRARY.map((e) => [e.id, e]))
 
@@ -96,6 +97,7 @@ const lifters: Record<string, Workout[]> = {
     7,
     2,
   ),
+  'kettlebells only': rotate([[['Swing (Kettlebell)', 4, 15], ['Goblet Squat (Kettlebell)', 3, 12], ['One-Arm Row (Kettlebell)', 3, 10]]], 10, 2.5),
   'something different each time': shuffled(14),
 }
 
@@ -133,6 +135,49 @@ describe('days', () => {
     expect(dayNames(draft([...before, ...after]))).toEqual(['Push', 'Pull', 'Legs'])
   })
 
+  it('drops the exercises of the programme they moved on from', () => {
+    const next = [
+      [['Overhead Press (Barbell)', 4, 6], ['Incline Bench Press (Dumbbell)', 3, 9], ['Lateral Raise (Dumbbell)', 3, 14], ['Skullcrusher (EZ Bar)', 3, 10]],
+      pullB,
+      legsB,
+    ] as Did[][]
+    const d = draft(Array.from({ length: 24 }, (_, i) => workout((23 - i) * 2, (i < 12 ? [push, pull, legs] : next)[i % 3])))!
+    expect(d.days).toHaveLength(3)
+    const before = new Set([...push, ...pull, ...legs].map(([name]) => name))
+    const old = d.days.flatMap((x) => x.exercises).filter((e) => before.has(library.get(e.exerciseId)!.name))
+    // Only as something they know for an area the new programme leaves out.
+    expect(old.every((e) => e.fillsGap)).toBe(true)
+  })
+
+  it('replaces a single exercise they swapped out for good', () => {
+    const now: Did[] = [...push.slice(0, 3), ['Skullcrusher (EZ Bar)', 3, 10]]
+    const d = draft(Array.from({ length: 24 }, (_, i) => workout((23 - i) * 2, [i < 12 ? push : now, pull, legs][i % 3])))!
+    const names = exerciseNames(d)[0]
+    expect(names).toEqual(expect.arrayContaining(now.map(([name]) => name)))
+    expect(names).not.toContain('Triceps Pushdown (Cable)')
+  })
+
+  it('keeps A and B days apart despite one odd session', () => {
+    const upperA: Did[] = [['Bench Press (Barbell)', 4, 6], ['Bent Over Row (Barbell)', 4, 8], ['Lateral Raise (Dumbbell)', 3, 14], ['Triceps Pushdown (Cable)', 3, 12], ['Biceps Curl (Barbell)', 3, 10]]
+    const upperB: Did[] = [['Incline Bench Press (Dumbbell)', 4, 9], ['Lat Pulldown (Cable)', 4, 10], ['Face Pull (Cable)', 3, 14], ['Skullcrusher (EZ Bar)', 3, 10], ['Hammer Curl (Dumbbell)', 3, 10]]
+    const odd: Did[] = [['Chest Press (Leverage Machine)', 3, 10], ['Seated Row (Machine)', 3, 10], ['Shoulder Press (Machine)', 3, 10], ['Biceps Curl (Machine)', 3, 10], ['Seated Dip (Machine)', 3, 10]]
+    const workouts = Array.from({ length: 24 }, (_, i) => workout((23 - i) * 1.75, i === 10 ? odd : [upperA, legDay, upperB, legsB][i % 4]))
+    const names = exerciseNames(draft(workouts)!).flat()
+    expect(names).toEqual(expect.arrayContaining([...upperA, ...upperB].map(([name]) => name)))
+  })
+
+  it('knows a five-day split in its second week', () => {
+    const days = [chest, back, legDay, shoulders, [...arms, ['Bench Dip', 3, 12] as Did]]
+    const d = draft(rotate(days, 8, 1.4))!
+    expect(new Set(dayNames(d))).toEqual(new Set(['Chest', 'Back', 'Legs', 'Shoulders', 'Arms']))
+    expect(exerciseNames(d).flat()).toEqual(expect.arrayContaining(days.flat().map(([name]) => name)))
+  })
+
+  it("doesn't name a day after a few odd workouts", () => {
+    const named = Array.from({ length: 36 }, (_, i) => workout((35 - i) * 1.5, [push, pull, legs][i % 3], i === 3 || i === 15 ? 'Deload' : undefined))
+    expect(dayNames(draft(named))).toEqual(['Push', 'Pull', 'Legs'])
+  })
+
   it('offers standard splits too', () => {
     const workouts = lifters['one muscle a day']
     expect(draft(workouts)!.splits).toEqual(expect.arrayContaining(['own', 'full-body', 'upper-lower', 'push-pull-legs']))
@@ -157,7 +202,60 @@ describe('exercises', () => {
   it('fills a gap with something they have tried before anything new', () => {
     const workouts = [workout(30, [['Reverse Fly (Dumbbell)', 3, 14]]), ...rotate([push, pull, legs], 12, 2)]
     const rear = draft(workouts)!.days.flatMap((d) => d.exercises).filter((e) => e.area === 'shoulders.rear')
-    expect(rear).toMatchObject([{ exerciseId: byName.get('Reverse Fly (Dumbbell)')!.id, isNew: false, timesDone: 1 }])
+    expect(rear).toMatchObject([{ exerciseId: byName.get('Reverse Fly (Dumbbell)')!.id, fillsGap: true, isNew: false, timesDone: 1 }])
+  })
+
+  it('finds room for abs done on days of their own', () => {
+    const abs: Did[] = [['Hanging Leg Raise', 4, 12], ['Crunch (Cable)', 3, 15]]
+    const names = exerciseNames(draft(rotate([push, abs, pull, legs], 16, 1.8))!).flat()
+    expect(names).toEqual(expect.arrayContaining([...push, ...abs, ...pull, ...legs].map(([name]) => name)))
+  })
+
+  it("never pushes out the lifter's own exercises for new ones", () => {
+    const eight: Did[] = [...fullBody, ['Overhead Press (Barbell)', 3, 6], ['Lateral Raise (Dumbbell)', 3, 12], ['Triceps Pushdown (Cable)', 3, 12], ['Biceps Curl (Barbell)', 3, 10], ['Standing Calf Raise (Machine)', 3, 12]]
+    expect(dayNames(draft(rotate([eight], 12, 2.3)))).toEqual(['Full body'])
+    for (const did of [eight, eight.slice(0, 7), eight.slice(1)]) {
+      const [names] = exerciseNames(draft(rotate([did], 12, 2.3))!)
+      expect(names).toEqual(expect.arrayContaining(did.map(([name]) => name)))
+    }
+  })
+
+  it('keeps two versions apart when they are done in one workout, without adding up their sets', () => {
+    const d = draft(rotate([[...push, ['Bench Press (Dumbbell)', 3, 10]], [...pull, ['Underhand Pulldown (Cable)', 3, 10]], legs], 3, 2))!
+    const all = d.days.flatMap((x) => x.exercises)
+    const find = (name: string) => all.find((e) => e.exerciseId === byName.get(name)!.id)
+    expect(find('Bench Press (Barbell)')).toMatchObject({ sets: 4 })
+    expect(find('Bench Press (Dumbbell)')).toMatchObject({ sets: 3 })
+    expect(find('Lat Pulldown (Cable)')).toMatchObject({ sets: 4 })
+    expect(find('Underhand Pulldown (Cable)')).toMatchObject({ sets: 3 })
+  })
+
+  it('keeps very low and very high set counts', () => {
+    const [day] = draft(rotate([[['Squat (Barbell)', 10, 10], ['Bench Press (Barbell)', 1, 8]]], 5, 3))!.days
+    expect(day.exercises.filter((e) => !e.isNew).map((e) => e.sets)).toEqual([10, 1])
+  })
+
+  it('spreads new exercises over days that suit them equally', () => {
+    const a: Did[] = [['Squat (Barbell)', 3, 6], ['Bench Press (Barbell)', 3, 6], ['Bent Over Row (Barbell)', 3, 8]]
+    const b: Did[] = [['Leg Press (Machine)', 3, 10], ['Pec Deck (Machine)', 3, 12], ['Seated Row (Cable)', 3, 10]]
+    const added = draft(rotate([a, b], 12, 2.3))!.days.map((x) => x.exercises.filter((e) => e.isNew).length)
+    expect(added).toEqual([2, 2])
+  })
+
+  it('handles sets logged without reps', () => {
+    const workouts = rotate([push], 4, 2)
+    for (const w of workouts) for (const s of w.exercises[0].sets) delete s.reps
+    expect(draft(workouts)!.days[0].exercises[0]).toMatchObject({ sets: 4, repMin: 5, repMax: 10 })
+  })
+
+  it('gives a swap to or from a timed exercise a target of its own kind', () => {
+    const id = (name: string) => byName.get(name)!.id
+    const crunch = { exerciseId: id('Crunch (Cable)'), area: 'core.abs' as const, sets: 2, repMin: 10, repMax: 15, fillsGap: true, isNew: true, timesDone: 0, timesAnyVersion: 0, alternatives: [{ exerciseId: id('Plank'), timesDone: 0 }] }
+    const plank = swapDraftExercise(crunch, id('Plank'), library)
+    expect(plank).toMatchObject({ repMin: 0, repMax: 0, targetSeconds: 30 })
+    const again = swapDraftExercise(plank, crunch.exerciseId, library)
+    expect(again).toMatchObject({ repMin: 10, repMax: 15 })
+    expect(again.targetSeconds).toBeUndefined()
   })
 
   it("isn't thrown by tired last sets", () => {
@@ -218,8 +316,8 @@ describe('whoever it is for', () => {
         const exercise = library.get(e.exerciseId)!
         expect(isLift(exercise)).toBe(true)
         expect(e.isNew).toBe(!done.has(e.exerciseId))
-        expect(e.sets).toBeGreaterThanOrEqual(2)
-        expect(e.sets).toBeLessThanOrEqual(5)
+        expect(areaOf(exercise)).toBe(e.area)
+        expect(e.sets).toBeGreaterThan(0)
         if (exercise.kind === 'duration') expect(e.targetSeconds).toBeGreaterThan(0)
         else expect(e.repMin).toBeLessThan(e.repMax)
       }
@@ -227,6 +325,11 @@ describe('whoever it is for', () => {
         expect(equipment.has(library.get(e.exerciseId)!.equipment)).toBe(true)
         expect(trained.has(e.area)).toBe(false)
       }
+    }
+    // Whatever they do in every workout of a kind stays.
+    if (d.split === 'own' && who !== 'something different each time') {
+      const kept = new Set(d.days.flatMap((x) => x.exercises.flatMap((e) => [e.exerciseId, ...e.alternatives.map((a) => a.exerciseId)])))
+      expect([...done].filter((id) => isLift(library.get(id)!) && !kept.has(id)).map((id) => library.get(id)!.name)).toEqual([])
     }
   })
 
@@ -249,7 +352,23 @@ describe('when there is enough to go on', () => {
     expect(workoutsUntilDraft([...two, workout(0, legs)], library)).toBe(0)
   })
 
-  it('still works after a long break', () => {
+  it('remembers the split after a break, also once they are back', () => {
+    const before = Array.from({ length: 60 }, (_, i) => workout(70 + (59 - i) * 2, [push, pull, legs][i % 3]))
+    for (const workouts of [before, [...before, workout(0, push)]]) {
+      expect(new Set(dayNames(draft(workouts)))).toEqual(new Set(['Push', 'Pull', 'Legs']))
+    }
+  })
+
+  it('works for someone who trains once a month', () => {
+    expect(workoutsUntilDraft(rotate([fullBody], 20, 30), library)).toBe(0)
+  })
+
+  it("isn't thrown by a workout dated a year ahead", () => {
+    const workouts = [...rotate([push, pull, legs], 39, 2), workout(-365, push)]
+    expect(new Set(dayNames(draft(workouts)))).toEqual(new Set(['Push', 'Pull', 'Legs']))
+  })
+
+  it('works when the last workout was long ago', () => {
     const old = rotate([push, pull, legs], 9, 2).map((w) => ({ ...w, startedAt: w.startedAt - 400 * DAY, endedAt: w.endedAt! - 400 * DAY }))
     expect(dayNames(draft(old))).toEqual(['Push', 'Pull', 'Legs'])
   })
@@ -259,7 +378,7 @@ it('reports which areas are trained, added or missing', () => {
   const d = draft(lifters['push/pull/legs'])!
   const status = draftCoverage(d.days, library)
   expect(status(['chest.mid'])).toBe('yours')
-  expect(status(['chest.upper'])).toBe('new')
+  expect(status(['chest.upper'])).toBe('added')
   expect(status(['core.obliques'])).toBe('none')
   const cells = AREA_ROWS.flatMap((r) => r.cells).length
   expect(cells).toBe(20)
@@ -274,4 +393,8 @@ it('turns into a normal routine without empty days', () => {
   const exercises = routine.days.flatMap((x) => x.exercises)
   expect(new Set(exercises.map((e) => e.id)).size).toBe(exercises.length)
   expect(Object.keys(exercises[0]).sort()).toEqual(['exerciseId', 'id', 'repMax', 'repMin', 'sets'])
+})
+
+it('only fills a gap with exercises that train it', () => {
+  for (const gap of GAPS) for (const id of gap.exerciseIds) expect(areaOf(library.get(id)!), id).toBe(gap.area)
 })

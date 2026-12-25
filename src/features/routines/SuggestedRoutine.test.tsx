@@ -17,7 +17,8 @@ async function renderAt(path: string) {
       { path: '/routines', element: <Routines /> },
       { path: '/routines/:id', element: <RoutineEdit /> },
     ],
-    { initialEntries: [path] },
+    // Not the first entry: that one always has the same key, and choices are kept per entry.
+    { initialEntries: ['/', path], initialIndex: 1 },
   )
   render(<RouterProvider router={router} />)
   await act(async () => {})
@@ -113,15 +114,69 @@ describe('/routines/suggested', () => {
     expect(rows().map((r) => r.textContent)).toEqual(before)
   })
 
+  it('undoes only the removal, not what was changed after it', async () => {
+    await renderAt('/routines/suggested')
+    const removed = rows()[0].textContent
+    await click(within(rows()[0]).getByRole('button'))
+    await click(button('Remove from draft'))
+    const swapped = await swapFirstNew()
+    await click(button(/^Undo/))
+    expect(rows()[0].textContent).toBe(removed)
+    expect(rows().some((r) => r.textContent?.includes(swapped))).toBe(true)
+  })
+
+  it('changes what was tapped even if new data came in since', async () => {
+    await renderAt('/routines/suggested')
+    const before = rows().length
+    const first = rows()[0].textContent
+    await click(within(rows()[0]).getByRole('button'))
+    await act(async () => store.updateSettings({ defaultRepMax: 11 }))
+    await click(button('Remove from draft'))
+    expect(rows()).toHaveLength(before - 1)
+    expect(rows().map((r) => r.textContent)).not.toContain(first)
+  })
+
+  it('moves focus to the next exercise after a removal, and back on undo', async () => {
+    await renderAt('/routines/suggested')
+    const next = rows()[1].textContent
+    await click(within(rows()[0]).getByRole('button'))
+    await click(button('Remove from draft'))
+    expect(document.activeElement?.textContent).toBe(next)
+    await click(button(/^Undo/))
+    expect(document.activeElement).toBe(within(rows()[0]).getByRole('button'))
+  })
+
+  it('keeps changes for coming Back, and starts over when opened again', async () => {
+    const router = await renderAt('/routines/suggested')
+    const before = rows().length
+    await click(within(rows()[0]).getByRole('button'))
+    await click(button('Remove from draft'))
+    await act(() => router.navigate('/routines'))
+    await act(() => router.navigate(-1))
+    expect(rows()).toHaveLength(before - 1)
+    await act(() => router.navigate('/routines'))
+    await click(button('See routine'))
+    expect(rows()).toHaveLength(before)
+  })
+
+  /** Swaps the first exercise marked New and returns the name of the one it became. */
+  async function swapFirstNew(): Promise<string> {
+    const added = rows().find((r) => /none lately/.test(r.textContent ?? ''))!
+    await click(within(added).getByRole('button'))
+    const [swap] = within(screen.getByText('Swap for').parentElement!).getAllByRole('button')
+    const name = swap.textContent!
+    await click(swap)
+    return name
+  }
+
   it('swaps a new exercise for another that fills the same gap', async () => {
     await renderAt('/routines/suggested')
     const added = rows().find((r) => /none lately/.test(r.textContent ?? ''))!
     const at = rows().indexOf(added)
     await click(within(added).getByRole('button'))
     expect(screen.getByText(/nothing you do regularly covers this/)).toBeTruthy()
-    const [swap] = within(screen.getByText('Swap for').parentElement!).getAllByRole('button')
-    const name = swap.textContent!
-    await click(swap)
+    await act(async () => fireEvent.keyDown(document.body, { key: 'Escape' }))
+    const name = await swapFirstNew()
     expect(rows()[at].textContent).toContain(name)
   })
 

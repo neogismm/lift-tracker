@@ -90,8 +90,9 @@ export interface Gap {
 }
 
 /**
- * What a balanced week includes, most important first. Lower chest, traps and obliques are left out on
- * purpose: they get plenty of indirect work and the case for training them directly is weak.
+ * What a balanced week includes, most important first. The rest is left out on purpose, because other
+ * exercises already work it: lower chest, traps, lower back, glutes, obliques, the outer triceps (any
+ * press or extension) and the brachialis (any curl). The coverage grid still shows those as not covered.
  */
 export const GAPS: readonly Gap[] = [
   {

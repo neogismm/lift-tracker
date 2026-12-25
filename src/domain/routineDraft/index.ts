@@ -1,13 +1,13 @@
 // Drafts a routine from logged workouts. Rules only, no AI: instant, offline and the same every time.
 //  1. Days: the ones the user already repeats (ownDays.ts), or a standard split when nothing repeats.
 //  2. Exercises: each lift goes on the day it's usually done, as often as they do it now.
-//  3. Gaps: areas with no direct work lately get a new exercise, two per day at most, on equipment
-//     they already use (standard.ts).
+//  3. Gaps: areas with no direct work lately get an exercise where there's room, two per day at most:
+//     one they've tried, else a new one on equipment they already use (standard.ts).
 import { areaGroup, areaOf, areasCovered, type MuscleArea } from '../muscleAreas'
 import type { Exercise, Routine, RoutineExercise, Settings, Workout } from '../types'
 import { nameDays } from './names'
 import { findOwnDays } from './ownDays'
-import { readHistory, type Lift, type LiftVersion, type Session, type TrainingHistory } from './sessions'
+import { isDropped, readHistory, type Lift, type LiftVersion, type Session, type TrainingHistory } from './sessions'
 import { GAPS, STANDARD_SPLITS, standardDays, standardSplitFor, type Gap, type StandardDay, type StandardSplit } from './standard'
 
 export type { StandardSplit } from './standard'
@@ -20,7 +20,10 @@ const MAX_NEW_PER_DAY = 2
 const MIN_STANDARD_DAY = 4
 /** New exercises start light on volume. */
 const NEW_SETS = 2
-const MAX_SETS = 5
+const NEW_SECONDS = 30
+/** What the routine editor accepts. */
+const MAX_SETS = 20
+const MAX_SECONDS = 3600
 /** How long a lift done just once still counts. */
 const ONE_OFF_DAYS = 21
 /** Days within this share of the best one are a toss-up; the emptier day gets the lift. */
@@ -37,7 +40,9 @@ export interface DraftExercise {
   repMin: number
   repMax: number
   targetSeconds?: number
-  /** Added to fill a gap, not something the user has logged. */
+  /** Added because no regular exercise trains its area. */
+  fillsGap: boolean
+  /** Not something the user has logged lately; only when it fills a gap. */
   isNew: boolean
   /** Recent workouts with this exact exercise. */
   timesDone: number
@@ -64,7 +69,7 @@ export interface RoutineDraft {
 export interface DraftInput {
   workouts: readonly Workout[]
   exercisesById: Map<string, Exercise>
-  settings: Pick<Settings, 'defaultSets' | 'defaultRepMin' | 'defaultRepMax'>
+  settings: Pick<Settings, 'defaultRepMin' | 'defaultRepMax'>
   /** Leave out for the recommended split. */
   split?: SplitChoice
 }
@@ -84,15 +89,16 @@ export function draftRoutine(input: DraftInput): RoutineDraft | null {
   const splits: SplitChoice[] = own ? ['own', ...standard] : standard
   const split = input.split && splits.includes(input.split) ? input.split : splits[0]
 
-  const ctx: Context = { ...input, history, lifts: regularLifts(history) }
+  const ctx: Context = { ...input, history, lifts: regularLifts(history, own ?? []) }
   const plan = split === 'own' ? ownPlan(own!) : standardPlan(ctx, standardDays(split as StandardSplit, ctx.lifts))
-  placeLifts(plan, ctx.lifts)
+  placeLifts(plan, ctx)
+  for (const day of plan) day.lifts = trim(day)
   const gaps = planGaps(plan, ctx)
   const filled = plan
-    .map((day, i) => ({ day, exercises: day.order([...trim(day, gaps[i].length, ctx), ...gaps[i]]) }))
+    .map((day, i) => ({ day, exercises: day.order([...day.lifts.map((lift) => toExercise(lift, day, ctx)), ...gaps[i]]) }))
     .filter((d) => d.exercises.length > 0)
   const names = nameDays(
-    filled.map((d) => ({ exercises: d.exercises.filter((e) => !e.isNew), workoutNames: d.day.sessions?.map((s) => s.workout.name) ?? [] })),
+    filled.map((d) => ({ exercises: d.exercises.filter((e) => !e.fillsGap), workoutNames: d.day.sessions?.map((s) => s.workout.name) ?? [] })),
   )
   const days = filled.map(({ day, exercises }, i): DraftDay => ({ name: day.standard?.name ?? names[i], exercises }))
   return { split, splits, workoutsUsed: history.sessions.length, days }
@@ -130,16 +136,19 @@ const areaOrder = new Map<MuscleArea, number>(
     ] satisfies MuscleArea[]
   ).map((a, i) => [a, i]),
 )
+const isTimed = (e: Exercise) => e.kind === 'duration'
 const rank = (e: { area?: MuscleArea }) => (e.area ? areaOrder.get(e.area)! : areaOrder.size)
 
 function ownPlan(days: Session[][]): PlanDay[] {
   const share = (sessions: Session[], key: string) =>
-    sessions.reduce((n, s) => n + (s.lifts.has(key) ? s.weight : 0), 0) / sessions.reduce((n, s) => n + s.weight, 0)
+    isDropped(key, sessions)
+      ? 0
+      : sessions.reduce((n, s) => n + (s.lifts.has(key) ? s.weight : 0), 0) / sessions.reduce((n, s) => n + s.weight, 0)
   return days.map((sessions) => {
     const counts = sessions.map((s) => s.lifts.size).sort((a, b) => a - b)
     const usual = counts[Math.min(counts.length - 1, Math.floor(counts.length * 0.75))]
     const position = (e: DraftExercise): number | undefined => {
-      const at = sessions.flatMap((s) => [...s.lifts.values()].filter((l) => l.exerciseIds.includes(e.exerciseId)).map((l) => l.position))
+      const at = sessions.flatMap((s) => [...s.lifts.values()].filter((l) => l.versions.has(e.exerciseId)).map((l) => l.position))
       return at.length > 0 ? at.reduce((a, b) => a + b, 0) / at.length : undefined
     }
     return {
@@ -164,7 +173,8 @@ function ownPlan(days: Session[][]): PlanDay[] {
 
 function standardPlan({ history }: Context, days: readonly StandardDay[]): PlanDay[] {
   const total = history.sessions.reduce((n, s) => n + s.weight, 0)
-  const often = (lift: Lift) => history.sessions.reduce((n, s) => n + (s.lifts.has(lift.key) ? s.weight : 0), 0) / total
+  const often = (lift: Lift) =>
+    droppedLately(lift, history) ? 0 : history.sessions.reduce((n, s) => n + (s.lifts.has(lift.key) ? s.weight : 0), 0) / total
   return days.map((day) => ({
     standard: day,
     // The day that lists the area comes first; others of the same kind only take repeats.
@@ -182,72 +192,86 @@ function standardPlan({ history }: Context, days: readonly StandardDay[]): PlanD
 
 // ---------- the user's own lifts ----------
 
-/** Everything done more than once lately. A one-off counts if it's recent and all they do for that area. */
-function regularLifts(history: TrainingHistory): Lift[] {
+/**
+ * Everything done more than once lately. A one-off counts if its day has only come round once, or if it's
+ * recent and all they do for that area.
+ */
+function regularLifts(history: TrainingHistory, own: readonly Session[][]): Lift[] {
   const lifts = [...history.lifts.values()]
   // Just started: too early to tell a one-off from a habit.
   if (history.sessions.length < 6) return lifts
-  const recently = history.sessions.at(-1)!.workout.startedAt - ONE_OFF_DAYS * 86_400_000
-  return lifts.filter(
-    (l) => l.times >= 2 || (l.versions[0].lastAt >= recently && l.area && lifts.every((o) => o === l || o.area !== l.area)),
-  )
+  const firstTime = own.filter((day) => day.length === 1).flat()
+  const only = (l: Lift) => l.area != null && lifts.every((o) => o === l || o.area !== l.area)
+  return lifts.filter((l) => l.times >= 2 || firstTime.some((s) => s.lifts.has(l.key)) || (l.age <= ONE_OFF_DAYS && only(l)))
+}
+
+/** Core, forearms and unknown exercises get tacked on anywhere, so they don't belong to a kind of day. */
+function fitsAnyDay(lift: Lift): boolean {
+  const group = lift.area && areaGroup(lift.area)
+  return !group || group === 'core' || group === 'other'
+}
+
+/** Given up while the user kept training the same muscles (or training at all, if it fits any day). */
+function droppedLately(lift: Lift, { sessions }: TrainingHistory): boolean {
+  return isDropped(lift.key, fitsAnyDay(lift) ? sessions : sessions.filter((s) => s.groups.has(areaGroup(lift.area!))))
 }
 
 /** Puts every regular lift on its day, or on several when they do it that often. */
-function placeLifts(plan: PlanDay[], lifts: readonly Lift[]): void {
+function placeLifts(plan: PlanDay[], { history, lifts }: Context): void {
   const choices = lifts
     .map((lift) => {
       const shares = plan.map((day) => ({ day, share: day.share(lift) }))
       const usual = shares.filter((d) => d.share > 0).sort((a, b) => b.share - a.share)
       // Core and forearm work done on its own fits any day with room. Other lifts without a day belong
       // to one the user has dropped.
-      const group = lift.area && areaGroup(lift.area)
-      const fitsAnywhere = !group || group === 'core' || group === 'other'
-      const days = usual.length > 0 ? usual : fitsAnywhere ? shares.map((d) => ({ ...d, share: 0.01 })) : []
+      const fitsAnywhere = fitsAnyDay(lift) && !droppedLately(lift, history)
+      const homeless = usual.length === 0
+      const days = !homeless ? usual : fitsAnywhere ? shares.map((d) => ({ ...d, share: 0.01 })) : []
       const expected = plan[0].timesPerRotation(lift)
       const repeats = days.filter((d) => d.share >= REPEAT_SHARE).length
       const slots = Math.max(1, Math.min(repeats, Math.round(expected)))
       const close = days.filter((d) => d.share >= (days[0]?.share ?? 0) * TOSS_UP).length
-      return { lift, days, slots, tossUp: slots < close }
+      return { lift, days, slots, homeless, tossUp: slots < close }
     })
     .filter((c) => c.days.length > 0)
     // Clear cases first, so toss-ups can see which day has room.
     .sort((a, b) => Number(a.tossUp) - Number(b.tossUp) || b.days[0].share - a.days[0].share)
 
   const room = (d: PlanDay) => d.size - d.lifts.length
-  for (const { lift, days, slots } of choices) {
+  for (const { lift, days, slots, homeless } of choices) {
     let left = days
     for (let n = 0; n < slots && left.length > 0; n++) {
       const best = left.filter((d) => d.share >= left[0].share * TOSS_UP)
       const pick = best.reduce((a, b) => (room(b.day) > room(a.day) ? b : a))
       pick.day.lifts.push(lift)
+      // Comes on top of what they usually do that day.
+      if (homeless) pick.day.size = Math.min(MAX_PER_DAY, pick.day.size + 1)
       left = left.filter((d) => d !== pick)
     }
   }
 }
 
-/** The day's lifts as exercises, at most `size`: one per area first, then the most-done of the rest. */
-function trim(day: PlanDay, reserved: number, ctx: Context): DraftExercise[] {
-  const limit = Math.min(day.size, MAX_PER_DAY - reserved)
+/** The day's lifts, at most `size`: the ones done most, where a second one for the same area counts half. */
+function trim(day: PlanDay): Lift[] {
   const left = [...day.lifts].sort((a, b) => day.share(b) - day.share(a) || b.times - a.times)
   const kept: Lift[] = []
-  const count = (area: MuscleArea | undefined) => (area ? kept.filter((l) => l.area === area).length : 0)
-  while (kept.length < limit && left.length > 0) {
-    const next = left.reduce((a, b) => (count(b.area) < count(a.area) ? b : a))
+  const value = (lift: Lift) => day.share(lift) / (1 + (lift.area ? kept.filter((l) => l.area === lift.area).length : 0))
+  while (kept.length < day.size && left.length > 0) {
+    const next = left.reduce((a, b) => (value(b) > value(a) ? b : a))
     kept.push(next)
     left.splice(left.indexOf(next), 1)
   }
-  return kept.map((lift) => toExercise(lift, day, ctx))
+  return kept
 }
 
 /** With two middles: the lower one for sets, so a draft never adds work; the upper one for reps, where tired last sets pull it down. */
-const lowerMedian = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? 0
-const upperMedian = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0
-const REP_RANGES = [[3, 6], [5, 8], [6, 10], [8, 12], [10, 15], [12, 20], [15, 30]] as const
+const lowerMedian = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? 1
+const upperMedian = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+const REP_RANGES = [[1, 3], [3, 6], [5, 8], [6, 10], [8, 12], [10, 15], [12, 20], [15, 30]] as const
 
-function repRange(reps: number, settings: DraftInput['settings']): readonly [number, number] {
+function repRange(reps: number | undefined, settings: DraftInput['settings']): readonly [number, number] {
   const { defaultRepMin: min, defaultRepMax: max } = settings
-  if (max > min && reps >= min && reps <= max) return [min, max]
+  if (reps == null || (max > min && reps >= min && reps <= max)) return [min, max]
   const miss = (r: readonly [number, number]) => Math.abs((r[0] + r[1]) / 2 - reps)
   return REP_RANGES.reduce((best, r) => (miss(r) < miss(best) ? r : best))
 }
@@ -256,20 +280,22 @@ function repRange(reps: number, settings: DraftInput['settings']): readonly [num
 function toExercise(lift: Lift, day: PlanDay, { history, settings }: Context): DraftExercise {
   const there = day.sessions?.filter((s) => s.lifts.has(lift.key)) ?? []
   const sessions = there.length > 0 ? there : history.sessions
-  const done = sessions.flatMap((s) => s.lifts.get(lift.key) ?? [])
-  const thatDay = (id: string) => sessions.reduce((n, s) => n + (s.lifts.get(lift.key)?.exerciseIds.includes(id) ? s.weight : 0), 0)
-  const score = (v: LiftVersion) => 2 * thatDay(v.exercise.id) + v.weight
-  const [main, ...others] = [...lift.versions].sort((a, b) => score(b) - score(a) || b.lastAt - a.lastAt)
-  const amount = upperMedian(done.flatMap((d) => d.amounts))
-  const timed = main.exercise.kind === 'duration'
-  const [repMin, repMax] = timed ? [0, 0] : repRange(amount, settings)
+  const thatDay = (v: LiftVersion) => sessions.reduce((n, s) => n + (s.lifts.get(lift.key)?.versions.has(v.exercise.id) ? s.weight : 0), 0)
+  const [main, ...others] = [...lift.versions].sort((a, b) => thatDay(b) - thatDay(a) || b.weight - a.weight)
+  const done = sessions.flatMap((s) => {
+    const amounts = s.lifts.get(lift.key)?.versions.get(main.exercise.id)
+    return amounts ? [amounts] : []
+  })
+  const amount = upperMedian(done.flat().filter((n) => n > 0))
+  const [repMin, repMax] = isTimed(main.exercise) ? [0, 0] : repRange(amount, settings)
   return {
     exerciseId: main.exercise.id,
     ...(lift.area ? { area: lift.area } : {}),
-    sets: Math.min(MAX_SETS, Math.max(Math.min(2, settings.defaultSets), lowerMedian(done.map((d) => d.sets)))),
+    sets: Math.min(MAX_SETS, lowerMedian(done.map((d) => d.length))),
     repMin,
     repMax,
-    ...(timed ? { targetSeconds: Math.max(5, Math.round(amount / 5) * 5) } : {}),
+    ...(isTimed(main.exercise) ? { targetSeconds: Math.min(MAX_SECONDS, Math.max(5, Math.round((amount ?? NEW_SECONDS) / 5) * 5)) } : {}),
+    fillsGap: false,
     isNew: false,
     timesDone: main.times,
     timesAnyVersion: lift.times,
@@ -279,82 +305,99 @@ function toExercise(lift: Lift, day: PlanDay, { history, settings }: Context): D
 
 // ---------- gaps ----------
 
-/** Extra exercises per day for areas none of the user's regular lifts train: one they've tried, or a new one. */
+/** Where someone starts with an exercise they haven't done. */
+function startingTarget(exercise: Exercise, area: MuscleArea | undefined): Pick<DraftExercise, 'repMin' | 'repMax' | 'targetSeconds'> {
+  if (isTimed(exercise)) return { repMin: 0, repMax: 0, targetSeconds: NEW_SECONDS }
+  const small =
+    exercise.secondaryMuscles.length === 0 ||
+    (area && (areaGroup(area) === 'core' || ['shoulders.rear', 'shoulders.side', 'legs.calves'].includes(area)))
+  return small ? { repMin: 10, repMax: 15 } : { repMin: 8, repMax: 12 }
+}
+
+/** Extra exercises per day for areas none of the drafted lifts train: one they've tried, or a new one. */
 function planGaps(plan: PlanDay[], ctx: Context): DraftExercise[][] {
   const { history } = ctx
   const out: DraftExercise[][] = plan.map(() => [])
+  const hasRoom = (i: number) => {
+    const size = plan[i].lifts.length + out[i].length
+    return size < MAX_PER_DAY && (out[i].length < MAX_NEW_PER_DAY || (plan[i].standard != null && size < MIN_STANDARD_DAY))
+  }
   for (const gap of GAPS) {
     if (plan.some((d) => d.lifts.some((l) => l.area === gap.area))) continue
-    const i = plan[0].standard ? plan.findIndex((d) => d.standard!.areas.includes(gap.area)) : hostDay(plan, gap)
-    if (i < 0) continue
-    const short = plan[i].standard && plan[i].lifts.length + out[i].length < MIN_STANDARD_DAY
-    if (out[i].length >= MAX_NEW_PER_DAY && !short) continue
+    const i = hostDays(plan, gap, out).find(hasRoom)
+    if (i == null) continue
     const tried = [...history.lifts.values()].filter((l) => l.area === gap.area)
     if (tried.length > 0) {
-      out[i].push(toExercise(tried.reduce((a, b) => (b.versions[0].lastAt > a.versions[0].lastAt ? b : a)), plan[i], ctx))
+      out[i].push({ ...toExercise(tried.reduce((a, b) => (b.age < a.age ? b : a)), plan[i], ctx), fillsGap: true })
       continue
     }
-    const options = gap.exerciseIds.filter((id) => {
+    const options = gap.exerciseIds.flatMap((id) => {
       const e = ctx.exercisesById.get(id)
-      return e && history.equipment.has(e.equipment)
+      return e && history.equipment.has(e.equipment) ? [e] : []
     })
     if (options.length === 0) continue
-    const exercise = ctx.exercisesById.get(options[0])!
-    const small = exercise.secondaryMuscles.length === 0 || ['shoulders.rear', 'shoulders.side', 'legs.calves'].includes(gap.area)
-    const timed = exercise.kind === 'duration'
     out[i].push({
-      exerciseId: exercise.id,
+      exerciseId: options[0].id,
       area: gap.area,
       sets: NEW_SETS,
-      repMin: timed ? 0 : small ? 10 : 8,
-      repMax: timed ? 0 : small ? 15 : 12,
-      ...(timed ? { targetSeconds: 30 } : {}),
+      ...startingTarget(options[0], gap.area),
+      fillsGap: true,
       isNew: true,
       timesDone: 0,
       timesAnyVersion: 0,
-      alternatives: options.slice(1).map((id) => ({ exerciseId: id, timesDone: 0 })),
+      alternatives: options.slice(1).map((e) => ({ exerciseId: e.id, timesDone: 0 })),
     })
   }
   return out
 }
 
-/** The day that already does most work for the gap's muscles, or −1. */
-function hostDay(plan: PlanDay[], gap: Gap): number {
-  for (const group of gap.hosts) {
+/** Days the gap's exercise suits, best first: the ones that do the most for the same muscles. */
+function hostDays(plan: PlanDay[], gap: Gap, added: readonly DraftExercise[][]): number[] {
+  const all = plan.map((_, i) => i)
+  if (plan[0].standard) {
+    const group = areaGroup(gap.area)
+    const own = all.filter((i) => plan[i].standard!.areas.includes(gap.area))
+    return [...own, ...all.filter((i) => !own.includes(i) && plan[i].standard!.groups.includes(group))]
+  }
+  const days = gap.hosts.flatMap((group) => {
     const counts = plan.map((d) => d.lifts.filter((l) => l.area && areaGroup(l.area) === group).length)
     const most = Math.max(...counts)
-    if (most > 0) return counts.indexOf(most)
-  }
-  return -1
+    return all
+      .filter((i) => counts[i] > 0 && counts[i] >= most / 2)
+      .sort((a, b) => counts[b] - counts[a] || added[a].length - added[b].length)
+  })
+  return [...new Set(days)]
 }
 
 // ---------- after the draft ----------
 
-export type AreaStatus = 'yours' | 'new' | 'none'
+export type AreaStatus = 'yours' | 'added' | 'none'
 
-/** Which areas the drafted days cover: with the user's own exercises, only with new ones, or not at all. */
+/** Which areas the drafted days cover: with what the user does, only with what the draft adds, or not at all. */
 export function draftCoverage(days: readonly DraftDay[], exercisesById: Map<string, Exercise>): (areas: readonly MuscleArea[]) => AreaStatus {
   const status = new Map<MuscleArea, AreaStatus>()
   for (const e of days.flatMap((d) => d.exercises)) {
     const exercise = exercisesById.get(e.exerciseId)
     for (const area of exercise ? areasCovered(exercise) : []) {
-      if (status.get(area) !== 'yours') status.set(area, e.isNew ? 'new' : 'yours')
+      if (status.get(area) !== 'yours') status.set(area, e.fillsGap ? 'added' : 'yours')
     }
   }
   return (areas) => {
     const all = areas.map((a) => status.get(a))
-    return all.includes('yours') ? 'yours' : all.includes('new') ? 'new' : 'none'
+    return all.includes('yours') ? 'yours' : all.includes('added') ? 'added' : 'none'
   }
 }
 
-/** The same slot with another exercise: sets and reps stay, and the old one becomes a swap. */
+/** The same slot with another exercise: sets and reps stay (unless one is timed), and the old one becomes a swap. */
 export function swapDraftExercise(e: DraftExercise, exerciseId: string, exercisesById: Map<string, Exercise>): DraftExercise {
   const chosen = e.alternatives.find((a) => a.exerciseId === exerciseId)
   if (!chosen) return e
   const exercise = exercisesById.get(exerciseId)
   const area = exercise && areaOf(exercise)
+  const { targetSeconds, ...rest } = e
+  const sameKind = !exercise || isTimed(exercise) === (targetSeconds != null)
   return {
-    ...e,
+    ...(sameKind ? e : { ...rest, ...startingTarget(exercise, area) }),
     ...chosen,
     ...(area ? { area } : {}),
     alternatives: [{ exerciseId: e.exerciseId, timesDone: e.timesDone }, ...e.alternatives.filter((a) => a !== chosen)],

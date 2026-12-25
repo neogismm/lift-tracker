@@ -116,26 +116,31 @@ const HOLDS = new Set(
 export function isLift(exercise: Exercise): boolean {
   if (exercise.kind === 'distance') return false
   if (exercise.kind === 'duration') {
-    return exercise.isCustom ? !/stretch|mobility|warm.?up|cardio|run|walk|bike|cycl/i.test(exercise.name) : HOLDS.has(exercise.id)
+    if (!exercise.isCustom) return HOLDS.has(exercise.id)
+    const n = exercise.name.toLowerCase()
+    return /farmer|suitcase|yoke|carry/.test(n) || !/stretch|mobility|warm.?up|cardio|\b(run|running|jog|jogging|walk|walking|bike|biking|cycling)\b/.test(n)
   }
   return true
 }
 
 /** Primary muscle for custom exercises saved without one, read from the name. */
 function muscleFromName(name: string): Muscle | undefined {
-  if (/wrist|forearm|grip/.test(name)) return 'forearms'
-  if (/tricep|push-?down|skull|kick-?back/.test(name)) return 'triceps'
+  if (/wrist|forearm/.test(name)) return 'forearms'
+  if (/tricep|push-?down|skull|kick-?back|bench dip/.test(name)) return 'triceps'
   if (/leg curl|hamstring|romanian|\brdl\b|deadlift|good morning/.test(name)) return 'hamstrings'
   if (/calf|calves/.test(name)) return 'calves'
   if (/squat|leg press|leg extension|lunge|quad/.test(name)) return 'quadriceps'
   if (/hip thrust|glute/.test(name)) return 'glutes'
-  if (/shoulder|lateral raise|overhead press|military|delt|face pull/.test(name)) return 'shoulders'
-  if (/bench|chest|\bpec\b|push-?up|\bfly|\bflye/.test(name)) return 'chest'
-  if (/pull-?down|pull-?up|chin-?up|\blats?\b/.test(name)) return 'lats'
-  if (/\brows?\b/.test(name)) return 'middle back'
   if (/shrug|\btraps?\b/.test(name)) return 'traps'
+  if (/shoulder|lateral raise|overhead press|military|arnold|delt|face pull|upright row|reverse (fly|pec)/.test(name)) return 'shoulders'
+  if (/pull-?down|pull-?up|chin-?up|\blats?\b/.test(name)) return 'lats'
+  // Before the chest: "chest-supported row", "incline bench row".
+  if (/\brows?\b/.test(name)) return 'middle back'
+  if (/bench|chest|\bpec\b|push-?up|\bfly|\bflye|crossover|\bdips?\b/.test(name)) return 'chest'
   if (/bicep|curl/.test(name)) return 'biceps'
-  if (/crunch|sit-?up|plank|leg raise|\babs?\b/.test(name)) return 'abdominals'
+  if (/crunch|sit-?up|plank|(leg|knee) raise|\babs?\b/.test(name)) return 'abdominals'
+  // Last: usually it says how something is held ("wide grip pulldown").
+  if (/grip/.test(name)) return 'forearms'
   return undefined
 }
 
@@ -157,23 +162,27 @@ export function areaOf(exercise: Exercise): MuscleArea | undefined {
     case 'traps':
       return /upright row/.test(n) ? 'shoulders.side' : 'back.traps'
     case 'lower back':
-      return /deadlift|rack pull/.test(n) ? 'legs.hinge' : 'back.lower'
+      return /deadlift|rack pull|good morning/.test(n) ? 'legs.hinge' : 'back.lower'
     case 'shoulders':
       if (/rotation/.test(n)) return undefined
       if (/rear|reverse|face pull|pull.?apart|back fly|row to neck|bent.?over/.test(n)) return 'shoulders.rear'
       if (/press|jerk|front/.test(n) && !/lateral/.test(n)) return 'shoulders.front'
       return /lateral|side|upright/.test(n) ? 'shoulders.side' : 'shoulders.front'
     case 'triceps':
+      // The library files powerlifting and floor presses under triceps.
+      if (/(bench|floor|board|pin) press/.test(n) && !/close|triceps/.test(n)) return 'chest.mid'
       return /overhead|skull|lying|french|triceps extension|seated triceps press/.test(n) ? 'triceps.long' : 'triceps.outer'
     case 'biceps':
       return /hammer|reverse|zottman/.test(n) ? 'biceps.brachialis' : 'biceps.main'
     case 'quadriceps':
-      return 'legs.quads'
+      if (/adduction/.test(n)) return 'other.hips'
+      // Trap bar and machine deadlifts.
+      return /deadlift/.test(n) ? 'legs.hinge' : 'legs.quads'
     case 'hamstrings':
       if (/split squat|lunge/.test(n)) return 'legs.quads'
       return /curl|ham raise|slide/.test(n) ? 'legs.curl' : 'legs.hinge'
     case 'glutes':
-      return 'legs.glutes'
+      return /swing|pull.?through/.test(n) ? 'legs.hinge' : 'legs.glutes'
     case 'calves':
       return 'legs.calves'
     case 'abdominals':
