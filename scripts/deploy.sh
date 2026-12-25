@@ -32,7 +32,8 @@ trap restore EXIT
 echo "deploy: v$version"
 
 npm run build
-npx -y firebase-tools@latest deploy --only hosting "$@"
+# Pinned so that a deploy never picks up a new CLI release by surprise; bump it on purpose.
+npx -y firebase-tools@16.0.1 deploy --only hosting "$@"
 deployed=1
 
 if git commit -q -m "Release v$version" -- package.json package-lock.json && git tag -a "v$version" -m "Release v$version"; then

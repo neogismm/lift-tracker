@@ -31,6 +31,16 @@ database to the whole network; stop the stack when you're done), then run dev wi
 `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY` from `npx supabase status -o env` (process env overrides
 `.env.local`, which holds the production config) and use the dev email/password form.
 
+## Fast tooling
+- Checks: `npm run verify` runs the same as `npm run check && npm run build` (typecheck, lint, tests, a build), but
+  at the same time and without touching `dist/`. Don't start a second one, or a build, while it runs.
+- Worktrees: in one that has no `node_modules`, run `sh scripts/worktree.sh modules` instead of `npm install`
+  (seconds, hardlinked from the main checkout; never edit files inside `node_modules`). `add <path> <branch>`
+  creates one, `remove <path>` deletes one; it refuses if files or commits would be lost.
+- Browser scripts: import `openApp` and `settled` from `scripts/browser.mjs`. Wait for content with a locator,
+  never `waitForTimeout`. `node scripts/browser.mjs` prints where Playwright, Chromium and ffmpeg are;
+  never search the disk (`find /`) for them.
+
 ## Data
 Synced data lives in Supabase Postgres: six document tables (`user_id, id, data jsonb, updated_at,
 deleted, synced_at`) written through `apply_ops`/`pull_changes`, plus the read-only `reporting` views
@@ -46,7 +56,7 @@ uploads data.
 ## Commit & deploy
 Skip deployments, version bumps and tags for docs-only changes.
 
-1. `npm run check` (typecheck + lint + tests) and `npm run build` pass.
+1. `npm run verify` (typecheck + lint + tests + build) passes.
 2. Commit on a branch (not `main`) and use [Ape Commit](.agents/skills/ape-commit/SKILL.md) to format the message.
    Commit only once the user has approved the finished change; keep iterations uncommitted.
 3. Schema changes: new file in `supabase/migrations/`, test locally, then `npx supabase db push --remote`
