@@ -379,6 +379,23 @@ html[data-keyboard='open'] .undo-toast {
   padding-bottom: 1rem;
 }
 
+/* A page's sticky action bar rests on the tab bar (a hair under it, so nothing shows between them). The
+   margin takes up the rest of the layout's bottom padding, so the bar stays put at the end of the page. */
+.above-tab-bar {
+  bottom: calc(env(safe-area-inset-bottom) + 3.625rem);
+  margin-bottom: calc(env(safe-area-inset-bottom) - 1.375rem);
+}
+html:has([data-tab-bar='tall']) .above-tab-bar {
+  bottom: calc(env(safe-area-inset-bottom) + 6.375rem);
+  margin-bottom: calc(env(safe-area-inset-bottom) - 2.625rem);
+}
+html:has(.above-tab-bar) .undo-toast {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 9rem);
+}
+html:has(.above-tab-bar):has([data-tab-bar='tall']) .undo-toast {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 12rem);
+}
+
 /* Rest timer dock (logger) sits above the home indicator; the undo toast stacks above it. */
 .rest-dock {
   bottom: 0;

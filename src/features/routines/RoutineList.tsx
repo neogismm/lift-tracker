@@ -6,7 +6,10 @@ import { nextRoutineDay } from '../../domain/rotation'
 import type { Routine } from '../../domain/types'
 import { paths } from '../../paths'
 import { Badge, ConfirmSheet, Icon } from './bits'
+import { DraftOffer } from './DraftOffer'
+import { draftHint } from './draftText'
 import { duplicateRoutine, exerciseCount, needsActiveRoutine } from './routineModel'
+import { useRoutineDraft } from './useRoutineDraft'
 
 export function RoutineList() {
   const navigate = useNavigate()
@@ -21,6 +24,9 @@ export function RoutineList() {
     current.sort((a, b) => Number(b.id === settings.activeRoutineId) - Number(a.id === settings.activeRoutineId))
     return { current, archived: routines.filter((r) => r.archived) }
   }, [routines, settings.activeRoutineId])
+
+  // Untouched templates have no exercises, so they don't count as something to train with.
+  const { draft: offer, workoutsLeft } = useRoutineDraft(current.every((r) => exerciseCount(r) === 0))
 
   const clearActiveIf = (r: Routine) => {
     if (settings.activeRoutineId === r.id) store.updateSettings({ activeRoutineId: undefined })
@@ -58,12 +64,19 @@ export function RoutineList() {
     <>
       <PageHeader title="Routines" actions={newButton} />
       <Page className="flex flex-col gap-3">
-        {current.length === 0 && (
+        {offer && <DraftOffer draft={offer} />}
+        {offer && current.length === 0 && (
+          <Button size="lg" className="w-full" onClick={() => navigate(paths.routine('new'))}>
+            Start from a template
+          </Button>
+        )}
+        {!offer && current.length === 0 && (
           <EmptyState title={archived.length ? 'No current routines' : 'No routines yet'}>
             <p>A routine is a few days (like Push / Pull / Legs) done in rotation.</p>
             <Button variant="primary" size="lg" className="mt-4" onClick={() => navigate(paths.routine('new'))}>
               Create routine
             </Button>
+            {workoutsLeft > 0 && <p className="mt-4">{draftHint(workoutsLeft)}</p>}
           </EmptyState>
         )}
 
